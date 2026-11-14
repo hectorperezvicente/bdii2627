@@ -13,7 +13,7 @@
 --     concreta del lado "muchos" (columnas *_REF / NSS_JEFE, NOT NULL). Se
 --     comprueba al COMMIT, así que esas altas se hacen en una sola transacción.
 --   * Disyunción de EMPLEADO: columna TIPO + FK (NSS, TIPO) desde la subclase.
---   * Mínimos (1,N) restantes (S-01, RN-09, S-02, S-04, RN-17, RN-18): no tienen
+--   * Mínimos (1,N) restantes (S-01, RN-09, S-02, S-04, S-05, RN-17, RN-18): no tienen
 --     forma declarativa razonable; se vigilan con la vista V_AUDITORIA_REGLAS
 --     (sección 5), que debe devolver 0 violaciones, y se prueban con
 --     P_PRUEBA_AUDITORIA (se provoca la violación y se comprueba que se detecta).
@@ -526,9 +526,12 @@ INSERT INTO MATRICULA VALUES ('A0000003C','G1B','2025/2026');
 -- Asignaturas, imparte y evaluación (todas con matrícula previa en el grupo)
 INSERT INTO ASIGNATURA VALUES ('BD','Bases de Datos');
 INSERT INTO ASIGNATURA VALUES ('MAT1','Matemáticas I');
+INSERT INTO ASIGNATURA VALUES ('LCL','Lengua Castellana');
 INSERT INTO IMPARTE VALUES ('BD','111111111111','G1A',4);
 INSERT INTO IMPARTE VALUES ('MAT1','222222222222','G1A',3);
 INSERT INTO IMPARTE VALUES ('MAT1','222222222222','G1B',3);
+-- S-05: todo profesor, asignatura y grupo participa en al menos una docencia
+INSERT INTO IMPARTE VALUES ('LCL','333333333333','G0A',4);
 INSERT INTO EVALUA VALUES ('A0000001A','BD','111111111111','G1A','ORDINARIA',8.50);
 INSERT INTO EVALUA VALUES ('A0000002B','BD','111111111111','G1A','ORDINARIA',4.20);
 INSERT INTO EVALUA VALUES ('A0000001A','MAT1','222222222222','G1A','ORDINARIA',6.75);
@@ -1066,6 +1069,9 @@ ORDER BY TABLE_NAME, COLUMN_NAME;
 --    S-02  destinatario con >= 1 notific.   NO declarativo: solo auditoría
 --    S-04  alumno con >= 1 matrícula        NO declarativo: solo auditoría
 --    S-04  grupo con >= 1 alumno            NO declarativo: solo auditoría
+--    S-05  profesor con >= 1 docencia       NO declarativo: solo auditoría
+--    S-05  asignatura con >= 1 docencia     NO declarativo: solo auditoría
+--    S-05  grupo con >= 1 docencia          NO declarativo: solo auditoría
 --    RN-17 edificio con >= 1 aula           NO declarativo: solo auditoría
 --    RN-18 grupo con >= 1 aula              NO declarativo: solo auditoría
 -- ============================================================================
@@ -1119,6 +1125,18 @@ UNION ALL
 SELECT 'S-04: grupos sin ningún alumno', COUNT(*)
 FROM GRUPO G
 WHERE NOT EXISTS (SELECT 1 FROM MATRICULA M WHERE M.ID_GRUPO = G.ID_GRUPO)
+UNION ALL
+SELECT 'S-05: profesores sin ninguna docencia', COUNT(*)
+FROM PROFESOR P
+WHERE NOT EXISTS (SELECT 1 FROM IMPARTE I WHERE I.NSS_PROFESOR = P.NSS)
+UNION ALL
+SELECT 'S-05: asignaturas sin ninguna docencia', COUNT(*)
+FROM ASIGNATURA A
+WHERE NOT EXISTS (SELECT 1 FROM IMPARTE I WHERE I.COD_ASIGNATURA = A.COD_ASIGNATURA)
+UNION ALL
+SELECT 'S-05: grupos sin ninguna docencia', COUNT(*)
+FROM GRUPO G
+WHERE NOT EXISTS (SELECT 1 FROM IMPARTE I WHERE I.ID_GRUPO = G.ID_GRUPO)
 UNION ALL
 SELECT 'RN-05: empleados sin subclase o en ambas', COUNT(*)
 FROM EMPLEADO E
@@ -1188,6 +1206,15 @@ BEGIN
     P_PRUEBA_AUDITORIA('S-04: grupo sin ningún alumno',
         q'[INSERT INTO GRUPO VALUES ('GVAC','2026/2027')]',
         'S-04: grupos sin ningún alumno');
+    P_PRUEBA_AUDITORIA('S-05: profesor sin ninguna docencia',
+        q'[BEGIN P_ALTA_PROFESOR('777777777777','MAT'); END;]',
+        'S-05: profesores sin ninguna docencia');
+    P_PRUEBA_AUDITORIA('S-05: asignatura sin ninguna docencia',
+        q'[INSERT INTO ASIGNATURA VALUES ('FIS','Física')]',
+        'S-05: asignaturas sin ninguna docencia');
+    P_PRUEBA_AUDITORIA('S-05: grupo sin ninguna docencia',
+        q'[INSERT INTO GRUPO VALUES ('GVAC','2026/2027')]',
+        'S-05: grupos sin ninguna docencia');
     P_PRUEBA_AUDITORIA('RN-17: edificio sin ningún aula',
         q'[INSERT INTO EDIFICIO VALUES ('E9','Edificio vacío')]',
         'RN-17: edificios sin ningún aula');
