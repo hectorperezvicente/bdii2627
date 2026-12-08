@@ -1,0 +1,138 @@
+-- ============================================================================
+-- BDII · Práctica 3 · Pruebas de error esperado (fuera del recorrido principal)
+-- Ejecutar DESPUÉS de P3_BDII5_IES.sql, como ALUMNO.
+--
+-- Cada bloque provoca a propósito una violación de restricción, captura el
+-- error y muestra el esperado frente al obtenido. No se confirma ningún
+-- cambio: toda transacción abierta se deshace con ROLLBACK.
+-- ============================================================================
+
+SET SERVEROUTPUT ON;
+SET DEFINE OFF;
+
+PROMPT ==================== PRUEBAS DE ERROR ESPERADO ====================
+
+-- 1. FK EVALUA -> MATRICULA: alumno inexistente
+DECLARE
+    v_error VARCHAR2(300);
+BEGIN
+    INSERT INTO EVALUA (DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO,
+                        CONVOCATORIA, NOTA_FINAL)
+    VALUES ('99999999Z', 'AS01', '900000000001', 'G01', 'ORDINARIA', 5.00);
+    DBMS_OUTPUT.PUT_LINE('1. INESPERADO: la inserción fue aceptada');
+EXCEPTION
+    WHEN OTHERS THEN
+        v_error := SQLERRM;
+        DBMS_OUTPUT.PUT_LINE('1. Esperado ORA-02291 (FK_EVALUA_MATRICULA) · obtenido: ' || v_error);
+        ROLLBACK;
+END;
+/
+
+-- 2. CHECK de nota: NOTA_FINAL fuera de 0..10 (modificación de una fila)
+DECLARE
+    v_error VARCHAR2(300);
+BEGIN
+    UPDATE EVALUA SET NOTA_FINAL = 11
+    WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
+    DBMS_OUTPUT.PUT_LINE('2. INESPERADO: la modificación fue aceptada');
+EXCEPTION
+    WHEN OTHERS THEN
+        v_error := SQLERRM;
+        DBMS_OUTPUT.PUT_LINE('2. Esperado ORA-02290 (CK_EVALUA_NOTA) · obtenido: ' || v_error);
+        ROLLBACK;
+END;
+/
+
+-- 3. CHECK de convocatoria: valor no permitido (modificación de una fila)
+DECLARE
+    v_error VARCHAR2(300);
+BEGIN
+    UPDATE EVALUA SET CONVOCATORIA = 'DICIEMBRE'
+    WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
+    DBMS_OUTPUT.PUT_LINE('3. INESPERADO: la modificación fue aceptada');
+EXCEPTION
+    WHEN OTHERS THEN
+        v_error := SQLERRM;
+        DBMS_OUTPUT.PUT_LINE('3. Esperado ORA-02290 (CK_EVALUA_CONVOCATORIA) · obtenido: ' || v_error);
+        ROLLBACK;
+END;
+/
+
+-- 4. PK duplicada en EVALUA
+DECLARE
+    v_error VARCHAR2(300);
+BEGIN
+    INSERT INTO EVALUA (DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO,
+                        CONVOCATORIA, NOTA_FINAL)
+    SELECT DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO,
+           'ORDINARIA', NOTA_FINAL
+    FROM EVALUA
+    WHERE ROWNUM = 1;
+    DBMS_OUTPUT.PUT_LINE('4. INESPERADO: la inserción fue aceptada');
+EXCEPTION
+    WHEN OTHERS THEN
+        v_error := SQLERRM;
+        DBMS_OUTPUT.PUT_LINE('4. Esperado ORA-00001 (PK_EVALUA) · obtenido: ' || v_error);
+        ROLLBACK;
+END;
+/
+
+-- 5. CHECK de formato de curso en GRUPO
+DECLARE
+    v_error VARCHAR2(300);
+BEGIN
+    INSERT INTO GRUPO (ID_GRUPO, CURSO_ACADEMICO) VALUES ('X01', '2025-2026');
+    DBMS_OUTPUT.PUT_LINE('5. INESPERADO: la inserción fue aceptada');
+EXCEPTION
+    WHEN OTHERS THEN
+        v_error := SQLERRM;
+        DBMS_OUTPUT.PUT_LINE('5. Esperado ORA-02290 (CK_GRUPO_CURSO) · obtenido: ' || v_error);
+        ROLLBACK;
+END;
+/
+
+-- 6. FK entre las tablas copiadas del clúster (si existe la copia)
+DECLARE
+    v_error VARCHAR2(300);
+    v_existe NUMBER;
+BEGIN
+    SELECT COUNT(*) INTO v_existe FROM USER_TABLES WHERE TABLE_NAME = 'EVALUA_CLU';
+    IF v_existe = 0 THEN
+        DBMS_OUTPUT.PUT_LINE('6. OMITIDA: no existe EVALUA_CLU (ejecutar antes el script principal)');
+    ELSE
+        EXECUTE IMMEDIATE 'INSERT INTO EVALUA_CLU VALUES (''99999999Z'', ''AS01'', ''900000000001'', ''G01'', ''ORDINARIA'', 5.00)';
+        DBMS_OUTPUT.PUT_LINE('6. INESPERADO: la inserción fue aceptada');
+    END IF;
+EXCEPTION
+    WHEN OTHERS THEN
+        v_error := SQLERRM;
+        DBMS_OUTPUT.PUT_LINE('6. Esperado ORA-02291 (FK_EVALUA_CLU_MATRICULA) · obtenido: ' || v_error);
+        ROLLBACK;
+END;
+/
+
+-- 7. Cambio válido seguido de un cambio inválido: se restaura con ROLLBACK
+DECLARE
+    v_error VARCHAR2(300);
+    v_antes NUMBER;
+    v_despues NUMBER;
+BEGIN
+    SELECT NOTA_FINAL INTO v_antes FROM EVALUA
+    WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
+    UPDATE EVALUA SET NOTA_FINAL = NOTA_FINAL + 1
+    WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
+    UPDATE EVALUA SET NOTA_FINAL = 20
+    WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
+    DBMS_OUTPUT.PUT_LINE('7. INESPERADO: el cambio inválido fue aceptado');
+EXCEPTION
+    WHEN OTHERS THEN
+        v_error := SQLERRM;
+        ROLLBACK;
+        SELECT NOTA_FINAL INTO v_despues FROM EVALUA
+        WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
+        DBMS_OUTPUT.PUT_LINE('7. Esperado ORA-02290 (CK_EVALUA_NOTA) · obtenido: ' || v_error);
+        DBMS_OUTPUT.PUT_LINE('   nota antes = ' || v_antes || ' · nota tras ROLLBACK = ' || v_despues);
+END;
+/
+
+PROMPT ==================== FIN DE LAS PRUEBAS DE ERROR ====================
