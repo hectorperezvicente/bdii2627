@@ -1,0 +1,13 @@
+
+# Tool caches
+.atl/
+.codegraph/
+node_modules/
+__pycache__/
+.venv/
+
+# Editor/OS noise
+*.swp
+*.swo
+*~
+.DS_Store
