@@ -1,31 +1,38 @@
 -- ============================================================================
--- BDII · Práctica 3 · Temática: IES (Instituto de Educación Secundaria)
+-- BDII · Práctica 3 · Equipo BDII5 · Temática: IES (Instituto de Educación Secundaria)
 -- Oracle 26ai · Estructuras de almacenamiento: índices B+, clúster indexado y
 -- vistas materializadas. Script re-ejecutable (dos ejecuciones consecutivas).
 --
 -- REQUISITOS DE LA CUENTA:
---   * Ejecutar como propietario del esquema (ALUMNO).
---   * Privilegios usados por la práctica: CREATE TABLE, CREATE INDEX,
---     CREATE CLUSTER, CREATE MATERIALIZED VIEW, CREATE VIEW, CREATE PROCEDURE,
---     y EXECUTE sobre DBMS_STATS, DBMS_XPLAN, DBMS_MVIEW, DBMS_OUTPUT.
+--   * Ejecutar como propietario del esquema (ALUMNO) en la PDB BDII.
+--   * Privilegios usados por la práctica: CREATE TABLE, CREATE VIEW,
+--     CREATE CLUSTER, CREATE MATERIALIZED VIEW y EXECUTE sobre DBMS_STATS,
+--     DBMS_XPLAN, DBMS_MVIEW y DBMS_OUTPUT. El bloque 0 los comprueba.
 --     Si faltan CREATE CLUSTER o CREATE MATERIALIZED VIEW, un administrador
---     debe concederlos antes de ejecutar (no se conceden desde este script):
+--     debe concederlos antes de ejecutar (este script no concede permisos):
 --         GRANT CREATE CLUSTER, CREATE MATERIALIZED VIEW TO ALUMNO;
---   * Cuota suficiente en el tablespace por defecto (ALUMNO_DATA).
+--   * Cuota suficiente en el tablespace por defecto de la cuenta.
+--
+-- EJECUCIÓN (SQL Developer: Run Script, F5; SQL*Plus: @P3_BDII5_IES.sql):
+--   SPOOL P3_BDII5_IES_ejecucion_1.log  ->  script  ->  SPOOL OFF
+--   y repetir con P3_BDII5_IES_ejecucion_2.log sin limpiar nada entre medias.
 --
 -- ORGANIZACIÓN DEL SCRIPT:
---   0. Preparación: borrado de objetos P3 y reconstrucción de la base P1.
---   1. Datos: carga repetible ampliada, distribución y estadísticas.
+--   0. Preparación: entorno, borrado de objetos P3 y P1, limpieza de PLAN_TABLE.
+--   1. Datos: tablas de P1, carga repetible ampliada, estadísticas y volúmenes.
 --   2. Índices B+: F-IND-01 a F-IND-04.
 --   3. Clúster indexado: F-CLU-01 y F-CLU-02.
 --   4. Vistas materializadas: F-VM-01 y F-VM-02.
---   5. Cierre: comprobaciones finales y huella de los datos.
+--   5. Cierre: objetos válidos, VM actualizadas, espacio, distribución y huella.
 --
--- Las pruebas de error esperado viven en P3_BDII5_IES_pruebas_error.sql,
--- fuera del recorrido principal (requisito del enunciado).
+-- Cada comprobación va precedida de un PROMPT «Esperado: ...» con el valor de
+-- control. Las pruebas de error esperado (incluida la operación rechazada
+-- sobre las copias del clúster) están en P3_BDII5_IES_pruebas_error.sql,
+-- fuera del recorrido principal, como pide el enunciado.
 -- ============================================================================
 
 SET SERVEROUTPUT ON;
+SET AUTOCOMMIT OFF;
 SET DEFINE OFF;
 SET LINESIZE 300;
 SET PAGESIZE 100;
@@ -36,64 +43,88 @@ SET TRIMSPOOL ON;
 PROMPT
 PROMPT ==================== 0. PREPARACIÓN ====================
 
--- ============================================================================
--- 0. PREPARACIÓN · borrado de los objetos propios de P3
---    (el resto lo borra el bloque de la base P1, que se ejecuta después)
--- ============================================================================
-DROP VIEW IF EXISTS V_EVALUA_GRUPO_ASIG;
+-- ---- 0.1 Entorno: cuenta, contenedor, privilegios y cuota -------------------
+PROMPT --- entorno: usuario y contenedor
+PROMPT Esperado: ALUMNO en BDII
+SELECT SYS_CONTEXT('USERENV', 'SESSION_USER') usuario,
+       SYS_CONTEXT('USERENV', 'CON_NAME') contenedor
+FROM DUAL;
 
+PROMPT --- privilegios necesarios
+PROMPT Esperado: CREATE CLUSTER, CREATE MATERIALIZED VIEW, CREATE TABLE y CREATE VIEW
+SELECT privilege
+FROM SESSION_PRIVS
+WHERE privilege IN ('CREATE TABLE', 'CREATE VIEW', 'CREATE CLUSTER',
+                    'CREATE MATERIALIZED VIEW', 'UNLIMITED TABLESPACE')
+ORDER BY privilege;
+
+PROMPT --- tablespace por defecto y cuota (MAX_BYTES = -1 significa ilimitada)
+SELECT default_tablespace FROM USER_USERS;
+SELECT tablespace_name, bytes, max_bytes FROM USER_TS_QUOTAS ORDER BY tablespace_name;
+
+-- ---- 0.2 Borrado de objetos propios, dependientes primero ------------------
+-- Mismo patrón que el bloque de limpieza de clase: se ignora solo el error
+-- de «objeto inexistente» de cada tipo, cualquier otro error se propaga.
 DECLARE
     PROCEDURE borra(p_ddl VARCHAR2) IS
     BEGIN
         EXECUTE IMMEDIATE p_ddl;
     EXCEPTION
         WHEN OTHERS THEN
-            -- ORA-12003 VM inexistente, ORA-00942 objeto inexistente,
-            -- ORA-00443 clúster inexistente
-            IF SQLCODE NOT IN (-12003, -942, -943) THEN
+            -- ORA-00942 tabla o vista inexistente, ORA-00943 clúster inexistente,
+            -- ORA-04043 objeto inexistente, ORA-12003 VM inexistente
+            IF SQLCODE NOT IN (-942, -943, -4043, -12003) THEN
                 RAISE;
             END IF;
     END;
 BEGIN
+    -- Objetos de la P3 (dependen de las tablas de P1)
+    borra('DROP VIEW V_EVALUA_GRUPO_ASIG');
     borra('DROP MATERIALIZED VIEW MV_EVALUA_GRUPO_ASIG');
     borra('DROP MATERIALIZED VIEW MV_ASIG_RENDIMIENTO');
+    -- Un clúster se elimina con sus tablas; vaciarlas no basta.
     borra('DROP CLUSTER CLU_MATRICULA_EVALUA INCLUDING TABLES CASCADE CONSTRAINTS');
+    -- Vistas y procedimientos de P1 que dependen de las tablas
+    borra('DROP VIEW V_AUDITORIA_REGLAS');
+    borra('DROP VIEW V_PROFESOR_ANTIGUEDAD');
+    borra('DROP VIEW V_NOTAS_ALUMNO');
+    borra('DROP VIEW V_AULA_LABORATORIO');
+    borra('DROP PROCEDURE P_PRUEBA_AUDITORIA');
+    borra('DROP PROCEDURE P_PRUEBA');
+    borra('DROP PROCEDURE P_ALTA_PROFESOR');
+    borra('DROP PROCEDURE P_ALTA_ALUMNO');
+    -- Tablas de P1, de hijas a padres
+    borra('DROP TABLE OCUPA CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE EVALUA CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE IMPARTE CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE MATRICULA CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE INCIDENCIA CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE DESTINATARIO CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE TUTELA CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE TELEFONO_ALUMNO CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE PERIODO_SUSTITUCION CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE SUSTITUYE CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE TUTOR_GRUPO CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE JEFE_DEPARTAMENTO CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE AULA CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE EDIFICIO CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE ASIGNATURA CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE GRUPO CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE ALUMNO CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE TUTOR_LEGAL CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE PAS CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE PROFESOR CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE DEPARTAMENTO CASCADE CONSTRAINTS PURGE');
+    borra('DROP TABLE EMPLEADO CASCADE CONSTRAINTS PURGE');
 END;
 /
--- ============================================================================
--- 0. DROP (IF EXISTS permite ejecutar el script sobre un esquema limpio)
--- ============================================================================
-DROP VIEW IF EXISTS V_AUDITORIA_REGLAS;
-DROP VIEW IF EXISTS V_PROFESOR_ANTIGUEDAD;
-DROP VIEW IF EXISTS V_NOTAS_ALUMNO;
-DROP VIEW IF EXISTS V_AULA_LABORATORIO;
-DROP PROCEDURE IF EXISTS P_PRUEBA_AUDITORIA;
-DROP PROCEDURE IF EXISTS P_PRUEBA;
-DROP PROCEDURE IF EXISTS P_ALTA_PROFESOR;
-DROP PROCEDURE IF EXISTS P_ALTA_ALUMNO;
 
-DROP TABLE IF EXISTS OCUPA CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS EVALUA CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS IMPARTE CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS MATRICULA CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS INCIDENCIA CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS DESTINATARIO CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS TUTELA CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS TELEFONO_ALUMNO CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS PERIODO_SUSTITUCION CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS SUSTITUYE CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS TUTOR_GRUPO CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS JEFE_DEPARTAMENTO CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS AULA CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS EDIFICIO CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS ASIGNATURA CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS GRUPO CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS ALUMNO CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS TUTOR_LEGAL CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS PAS CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS PROFESOR CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS DEPARTAMENTO CASCADE CONSTRAINTS PURGE;
-DROP TABLE IF EXISTS EMPLEADO CASCADE CONSTRAINTS PURGE;
+-- ---- 0.3 Planes anteriores de esta práctica --------------------------------
+-- Se borran solo los identificadores propios para no mezclar planes de
+-- ejecuciones anteriores con los de esta.
+DELETE FROM PLAN_TABLE
+WHERE statement_id LIKE 'IND0%' OR statement_id LIKE 'CLU0%' OR statement_id LIKE 'VM0%';
+COMMIT;
 
 -- ============================================================================
 -- 1. TABLAS Y RESTRICCIONES
@@ -753,14 +784,46 @@ WHERE m.CURSO_ACADEMICO = '2024/2025'
 COMMIT;
 
 -- ============================================================================
--- 1.10 Estadísticas tras la carga
+-- 1.10 Estadísticas tras la carga (bloque DBMS_STATS de clase, tabla a tabla)
 -- ============================================================================
 BEGIN
-    DBMS_STATS.GATHER_SCHEMA_STATS(ownname => USER, cascade => TRUE,
-                                   degree  => 4);
-    DBMS_OUTPUT.PUT_LINE('Estadísticas actualizadas para el esquema ' || USER);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'ALUMNO',          cascade => TRUE);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'TUTOR_LEGAL',     cascade => TRUE);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'TELEFONO_ALUMNO', cascade => TRUE);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'TUTELA',          cascade => TRUE);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'GRUPO',           cascade => TRUE);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'MATRICULA',       cascade => TRUE);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'ASIGNATURA',      cascade => TRUE);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'EMPLEADO',        cascade => TRUE);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'PROFESOR',        cascade => TRUE);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'IMPARTE',         cascade => TRUE);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'EVALUA',          cascade => TRUE);
+    DBMS_OUTPUT.PUT_LINE('Estadísticas actualizadas para las tablas de la práctica');
 END;
 /
+
+-- ---- 1.11 Volumen de las tablas utilizadas ----------------------------------
+PROMPT --- volumen: filas de las tablas utilizadas
+PROMPT Esperado: ALUMNO 1503, TUTOR_LEGAL 1502, TELEFONO_ALUMNO 1804, TUTELA 1503, GRUPO 123,
+PROMPT           MATRICULA 3004, ASIGNATURA 13, EMPLEADO 25, PROFESOR 23, IMPARTE 1204, EVALUA 30003
+SELECT 'ALUMNO' tabla, COUNT(*) filas FROM ALUMNO
+UNION ALL SELECT 'TUTOR_LEGAL', COUNT(*) FROM TUTOR_LEGAL
+UNION ALL SELECT 'TELEFONO_ALUMNO', COUNT(*) FROM TELEFONO_ALUMNO
+UNION ALL SELECT 'TUTELA', COUNT(*) FROM TUTELA
+UNION ALL SELECT 'GRUPO', COUNT(*) FROM GRUPO
+UNION ALL SELECT 'MATRICULA', COUNT(*) FROM MATRICULA
+UNION ALL SELECT 'ASIGNATURA', COUNT(*) FROM ASIGNATURA
+UNION ALL SELECT 'EMPLEADO', COUNT(*) FROM EMPLEADO
+UNION ALL SELECT 'PROFESOR', COUNT(*) FROM PROFESOR
+UNION ALL SELECT 'IMPARTE', COUNT(*) FROM IMPARTE
+UNION ALL SELECT 'EVALUA', COUNT(*) FROM EVALUA;
+
+PROMPT --- espacio de las tablas base antes de crear estructuras
+SELECT segment_name, segment_type, blocks, ROUND(bytes / 1024) kib
+FROM USER_SEGMENTS
+WHERE segment_name IN ('ALUMNO', 'MATRICULA', 'EVALUA', 'ASIGNATURA')
+ORDER BY segment_name;
+
 -- ============================================================================
 -- 2. ÍNDICES B+ · F-IND-01 a F-IND-04
 --    Para cada índice: consulta y parámetros, plan ANTES, creación y catálogo,
@@ -783,12 +846,17 @@ PROMPT ==================== 2. ÍNDICES ====================
 PROMPT
 PROMPT ---------- F-IND-01 · índice simple sobre EVALUA(NSS_PROFESOR) ----------
 
+PROMPT --- índices disponibles en EVALUA antes de crear el índice de esta ficha
+SELECT index_name, uniqueness FROM USER_INDEXES
+WHERE table_name = 'EVALUA' ORDER BY index_name;
+
 PROMPT --- ANTES · POCAS filas (profesor semilla: 2 evaluaciones)
 EXPLAIN PLAN SET STATEMENT_ID = 'IND01_ANTES_POCAS' FOR
 SELECT DNI_ALUMNO, COD_ASIGNATURA, ID_GRUPO, CONVOCATORIA, NOTA_FINAL
 FROM EVALUA
 WHERE NSS_PROFESOR = '111111111111';
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND01_ANTES_POCAS', 'TYPICAL'));
+PROMPT Esperado: 2 filas, suma 12,7
 SELECT COUNT(*) filas, ROUND(SUM(NOTA_FINAL), 2) suma_notas
 FROM EVALUA WHERE NSS_PROFESOR = '111111111111';
 
@@ -798,6 +866,7 @@ SELECT DNI_ALUMNO, COD_ASIGNATURA, ID_GRUPO, CONVOCATORIA, NOTA_FINAL
 FROM EVALUA
 WHERE NSS_PROFESOR = '900000000001';
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND01_ANTES_MUCHAS', 'TYPICAL'));
+PROMPT Esperado: 1500 filas, suma 7355,96
 SELECT COUNT(*) filas, ROUND(SUM(NOTA_FINAL), 2) suma_notas
 FROM EVALUA WHERE NSS_PROFESOR = '900000000001';
 
@@ -805,8 +874,7 @@ PROMPT --- creación del índice
 CREATE INDEX IDX_EVALUA_PROFESOR ON EVALUA (NSS_PROFESOR);
 
 BEGIN
-    DBMS_STATS.GATHER_TABLE_STATS(ownname => USER, tabname => 'EVALUA',
-                                  cascade => TRUE, degree => 4);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'EVALUA', cascade => TRUE);
 END;
 /
 
@@ -816,12 +884,19 @@ SELECT index_name, column_position, column_name
 FROM USER_IND_COLUMNS WHERE index_name = 'IDX_EVALUA_PROFESOR'
 ORDER BY column_position;
 
+PROMPT --- estructura y espacio del índice
+SELECT i.index_name, i.blevel, i.leaf_blocks, i.distinct_keys,
+       i.clustering_factor, s.blocks, ROUND(s.bytes / 1024) kib
+FROM USER_INDEXES i JOIN USER_SEGMENTS s ON s.segment_name = i.index_name
+WHERE i.index_name = 'IDX_EVALUA_PROFESOR';
+
 PROMPT --- DESPUÉS · POCAS filas
 EXPLAIN PLAN SET STATEMENT_ID = 'IND01_DESPUES_POCAS' FOR
 SELECT DNI_ALUMNO, COD_ASIGNATURA, ID_GRUPO, CONVOCATORIA, NOTA_FINAL
 FROM EVALUA
 WHERE NSS_PROFESOR = '111111111111';
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND01_DESPUES_POCAS', 'TYPICAL'));
+PROMPT Esperado: 2 filas, suma 12,7
 SELECT COUNT(*) filas, ROUND(SUM(NOTA_FINAL), 2) suma_notas
 FROM EVALUA WHERE NSS_PROFESOR = '111111111111';
 
@@ -831,6 +906,7 @@ SELECT DNI_ALUMNO, COD_ASIGNATURA, ID_GRUPO, CONVOCATORIA, NOTA_FINAL
 FROM EVALUA
 WHERE NSS_PROFESOR = '900000000001';
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND01_DESPUES_MUCHAS', 'TYPICAL'));
+PROMPT Esperado: 1500 filas, suma 7355,96
 SELECT COUNT(*) filas, ROUND(SUM(NOTA_FINAL), 2) suma_notas
 FROM EVALUA WHERE NSS_PROFESOR = '900000000001';
 
@@ -849,6 +925,10 @@ FROM EVALUA WHERE NSS_PROFESOR = '900000000001';
 PROMPT
 PROMPT ---------- F-IND-02 · índice compuesto EVALUA(COD_ASIGNATURA, NOTA_FINAL) ----------
 
+PROMPT --- índices disponibles en EVALUA antes de crear el índice de esta ficha
+SELECT index_name, uniqueness FROM USER_INDEXES
+WHERE table_name = 'EVALUA' ORDER BY index_name;
+
 PROMPT --- ANTES · igualdad + rango (usa la primera columna)
 EXPLAIN PLAN SET STATEMENT_ID = 'IND02_ANTES_BASE' FOR
 SELECT DNI_ALUMNO, NSS_PROFESOR, ID_GRUPO, NOTA_FINAL
@@ -856,6 +936,7 @@ FROM EVALUA
 WHERE COD_ASIGNATURA = 'AS01'
   AND NOTA_FINAL >= 9.9;
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND02_ANTES_BASE', 'TYPICAL'));
+PROMPT Esperado: 31 filas, suma 308,49
 SELECT COUNT(*) filas, ROUND(SUM(NOTA_FINAL), 2) suma_notas
 FROM EVALUA WHERE COD_ASIGNATURA = 'AS01' AND NOTA_FINAL >= 9.9;
 
@@ -865,6 +946,7 @@ SELECT DNI_ALUMNO, NSS_PROFESOR, ID_GRUPO, NOTA_FINAL
 FROM EVALUA
 WHERE NOTA_FINAL >= 9.9;
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND02_ANTES_SIN_PRIMERA', 'TYPICAL'));
+PROMPT Esperado: 310 filas, suma 3082,5
 SELECT COUNT(*) filas, ROUND(SUM(NOTA_FINAL), 2) suma_notas
 FROM EVALUA WHERE NOTA_FINAL >= 9.9;
 
@@ -872,8 +954,7 @@ PROMPT --- creación del índice
 CREATE INDEX IDX_EVALUA_ASIG_NOTA ON EVALUA (COD_ASIGNATURA, NOTA_FINAL);
 
 BEGIN
-    DBMS_STATS.GATHER_TABLE_STATS(ownname => USER, tabname => 'EVALUA',
-                                  cascade => TRUE, degree => 4);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'EVALUA', cascade => TRUE);
 END;
 /
 
@@ -883,6 +964,12 @@ SELECT index_name, column_position, column_name
 FROM USER_IND_COLUMNS WHERE index_name = 'IDX_EVALUA_ASIG_NOTA'
 ORDER BY column_position;
 
+PROMPT --- estructura y espacio del índice
+SELECT i.index_name, i.blevel, i.leaf_blocks, i.distinct_keys,
+       i.clustering_factor, s.blocks, ROUND(s.bytes / 1024) kib
+FROM USER_INDEXES i JOIN USER_SEGMENTS s ON s.segment_name = i.index_name
+WHERE i.index_name = 'IDX_EVALUA_ASIG_NOTA';
+
 PROMPT --- DESPUÉS · igualdad + rango (usa la primera columna)
 EXPLAIN PLAN SET STATEMENT_ID = 'IND02_DESPUES_BASE' FOR
 SELECT DNI_ALUMNO, NSS_PROFESOR, ID_GRUPO, NOTA_FINAL
@@ -890,6 +977,7 @@ FROM EVALUA
 WHERE COD_ASIGNATURA = 'AS01'
   AND NOTA_FINAL >= 9.9;
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND02_DESPUES_BASE', 'TYPICAL'));
+PROMPT Esperado: 31 filas, suma 308,49
 SELECT COUNT(*) filas, ROUND(SUM(NOTA_FINAL), 2) suma_notas
 FROM EVALUA WHERE COD_ASIGNATURA = 'AS01' AND NOTA_FINAL >= 9.9;
 
@@ -899,6 +987,7 @@ SELECT DNI_ALUMNO, NSS_PROFESOR, ID_GRUPO, NOTA_FINAL
 FROM EVALUA
 WHERE NOTA_FINAL >= 9.9;
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND02_DESPUES_SIN_PRIMERA', 'TYPICAL'));
+PROMPT Esperado: 310 filas, suma 3082,5
 SELECT COUNT(*) filas, ROUND(SUM(NOTA_FINAL), 2) suma_notas
 FROM EVALUA WHERE NOTA_FINAL >= 9.9;
 
@@ -915,12 +1004,17 @@ FROM EVALUA WHERE NOTA_FINAL >= 9.9;
 PROMPT
 PROMPT ---------- F-IND-03 · índice sobre función ALUMNO(UPPER(APELLIDOS)) ----------
 
+PROMPT --- índices disponibles en ALUMNO antes de crear el índice de esta ficha
+SELECT index_name, uniqueness FROM USER_INDEXES
+WHERE table_name = 'ALUMNO' ORDER BY index_name;
+
 PROMPT --- ANTES · consulta compatible con la expresión UPPER (apellido poco frecuente)
 EXPLAIN PLAN SET STATEMENT_ID = 'IND03_ANTES_UPPER' FOR
 SELECT DNI, NOMBRE, APELLIDOS
 FROM ALUMNO
 WHERE UPPER(APELLIDOS) = 'VILARIÑO';
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND03_ANTES_UPPER', 'TYPICAL'));
+PROMPT Esperado: 15 filas, suma de longitudes 120
 SELECT COUNT(*) filas, SUM(LENGTH(APELLIDOS)) suma_longitudes
 FROM ALUMNO WHERE UPPER(APELLIDOS) = 'VILARIÑO';
 
@@ -930,6 +1024,7 @@ SELECT DNI, NOMBRE, APELLIDOS
 FROM ALUMNO
 WHERE APELLIDOS = 'Vilariño';
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND03_ANTES_COLUMNA', 'TYPICAL'));
+PROMPT Esperado: 15 filas, suma de longitudes 120
 SELECT COUNT(*) filas, SUM(LENGTH(APELLIDOS)) suma_longitudes
 FROM ALUMNO WHERE APELLIDOS = 'Vilariño';
 
@@ -940,12 +1035,19 @@ FROM ALUMNO
 WHERE UPPER(APELLIDOS) = 'VILARIÑO';
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND03_ANTES_CUBIERTA', 'TYPICAL'));
 
+PROMPT --- estadísticas de ALUMNO ANTES del índice (la expresión aún no tiene estadísticas)
+SELECT column_name, hidden_column, num_distinct, num_nulls, histogram,
+       TO_CHAR(last_analyzed, 'DD/MM/YYYY HH24:MI:SS') analizada
+FROM USER_TAB_COLS
+WHERE table_name = 'ALUMNO'
+  AND (column_name = 'APELLIDOS' OR column_name LIKE 'SYS_NC%')
+ORDER BY column_name;
+
 PROMPT --- creación del índice sobre la expresión
 CREATE INDEX IDX_ALUMNO_APE_UP ON ALUMNO (UPPER(APELLIDOS));
 
 BEGIN
-    DBMS_STATS.GATHER_TABLE_STATS(ownname => USER, tabname => 'ALUMNO',
-                                  cascade => TRUE, degree => 4);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'ALUMNO', cascade => TRUE);
 END;
 /
 
@@ -955,12 +1057,27 @@ SELECT index_name, column_position, column_name
 FROM USER_IND_COLUMNS WHERE index_name = 'IDX_ALUMNO_APE_UP'
 ORDER BY column_position;
 
+PROMPT --- estructura y espacio del índice
+SELECT i.index_name, i.blevel, i.leaf_blocks, i.distinct_keys,
+       i.clustering_factor, s.blocks, ROUND(s.bytes / 1024) kib
+FROM USER_INDEXES i JOIN USER_SEGMENTS s ON s.segment_name = i.index_name
+WHERE i.index_name = 'IDX_ALUMNO_APE_UP';
+
+PROMPT --- estadísticas de ALUMNO DESPUÉS del índice (aparece la columna oculta de la expresión)
+SELECT column_name, hidden_column, num_distinct, num_nulls, histogram,
+       TO_CHAR(last_analyzed, 'DD/MM/YYYY HH24:MI:SS') analizada
+FROM USER_TAB_COLS
+WHERE table_name = 'ALUMNO'
+  AND (column_name = 'APELLIDOS' OR column_name LIKE 'SYS_NC%')
+ORDER BY column_name;
+
 PROMPT --- DESPUÉS · consulta compatible con la expresión UPPER (apellido poco frecuente)
 EXPLAIN PLAN SET STATEMENT_ID = 'IND03_DESPUES_UPPER' FOR
 SELECT DNI, NOMBRE, APELLIDOS
 FROM ALUMNO
 WHERE UPPER(APELLIDOS) = 'VILARIÑO';
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND03_DESPUES_UPPER', 'TYPICAL'));
+PROMPT Esperado: 15 filas, suma de longitudes 120
 SELECT COUNT(*) filas, SUM(LENGTH(APELLIDOS)) suma_longitudes
 FROM ALUMNO WHERE UPPER(APELLIDOS) = 'VILARIÑO';
 
@@ -970,6 +1087,7 @@ SELECT DNI, NOMBRE, APELLIDOS
 FROM ALUMNO
 WHERE APELLIDOS = 'Vilariño';
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND03_DESPUES_COLUMNA', 'TYPICAL'));
+PROMPT Esperado: 15 filas, suma de longitudes 120
 SELECT COUNT(*) filas, SUM(LENGTH(APELLIDOS)) suma_longitudes
 FROM ALUMNO WHERE APELLIDOS = 'Vilariño';
 
@@ -981,6 +1099,7 @@ WHERE UPPER(APELLIDOS) = 'VILARIÑO';
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND03_DESPUES_CUBIERTA', 'TYPICAL'));
 
 PROMPT --- contraste adicional: la expresión y la columna no siempre coinciden
+PROMPT Esperado: 300 con UPPER y 150 con la columna directa (hay apellidos escritos en minúscula)
 SELECT COUNT(*) filas_upper FROM ALUMNO WHERE UPPER(APELLIDOS) = 'GARCÍA';
 SELECT COUNT(*) filas_directa FROM ALUMNO WHERE APELLIDOS = 'García';
 
@@ -998,6 +1117,10 @@ SELECT COUNT(*) filas_directa FROM ALUMNO WHERE APELLIDOS = 'García';
 PROMPT
 PROMPT ---------- F-IND-04 · índice de cobertura EVALUA(ID_GRUPO, NOTA_FINAL) ----------
 
+PROMPT --- índices disponibles en EVALUA antes de crear el índice de esta ficha
+SELECT index_name, uniqueness FROM USER_INDEXES
+WHERE table_name = 'EVALUA' ORDER BY index_name;
+
 PROMPT --- ANTES · consulta cubierta y ordenada por NOTA_FINAL
 EXPLAIN PLAN SET STATEMENT_ID = 'IND04_ANTES_CUBIERTA' FOR
 SELECT NOTA_FINAL
@@ -1005,10 +1128,11 @@ FROM EVALUA
 WHERE ID_GRUPO = 'G01'
 ORDER BY NOTA_FINAL;
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND04_ANTES_CUBIERTA', 'TYPICAL'));
+PROMPT Esperado: 250 filas, suma 1218,42
 SELECT COUNT(*) filas, ROUND(SUM(NOTA_FINAL), 2) suma_notas
 FROM EVALUA WHERE ID_GRUPO = 'G01';
 
-PROMPT --- ANTES · misma consulta con orden no cubierto por el índice
+PROMPT --- ANTES · variante con otra columna y otro orden (no la cubrirá el índice)
 EXPLAIN PLAN SET STATEMENT_ID = 'IND04_ANTES_ORDEN_NO_CUB' FOR
 SELECT NOTA_FINAL, COD_ASIGNATURA
 FROM EVALUA
@@ -1020,8 +1144,7 @@ PROMPT --- creación del índice
 CREATE INDEX IDX_EVALUA_GRUPO_NOTA ON EVALUA (ID_GRUPO, NOTA_FINAL);
 
 BEGIN
-    DBMS_STATS.GATHER_TABLE_STATS(ownname => USER, tabname => 'EVALUA',
-                                  cascade => TRUE, degree => 4);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'EVALUA', cascade => TRUE);
 END;
 /
 
@@ -1031,6 +1154,12 @@ SELECT index_name, column_position, column_name
 FROM USER_IND_COLUMNS WHERE index_name = 'IDX_EVALUA_GRUPO_NOTA'
 ORDER BY column_position;
 
+PROMPT --- estructura y espacio del índice
+SELECT i.index_name, i.blevel, i.leaf_blocks, i.distinct_keys,
+       i.clustering_factor, s.blocks, ROUND(s.bytes / 1024) kib
+FROM USER_INDEXES i JOIN USER_SEGMENTS s ON s.segment_name = i.index_name
+WHERE i.index_name = 'IDX_EVALUA_GRUPO_NOTA';
+
 PROMPT --- DESPUÉS · consulta cubierta y ordenada por NOTA_FINAL
 EXPLAIN PLAN SET STATEMENT_ID = 'IND04_DESPUES_CUBIERTA' FOR
 SELECT NOTA_FINAL
@@ -1038,6 +1167,7 @@ FROM EVALUA
 WHERE ID_GRUPO = 'G01'
 ORDER BY NOTA_FINAL;
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND04_DESPUES_CUBIERTA', 'TYPICAL'));
+PROMPT Esperado: 250 filas, suma 1218,42
 SELECT COUNT(*) filas, ROUND(SUM(NOTA_FINAL), 2) suma_notas
 FROM EVALUA WHERE ID_GRUPO = 'G01';
 
@@ -1059,9 +1189,12 @@ SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND04_DESPUES_DESC', 'TYPI
 
 -- Decisión F-IND-04: con las dos columnas en el índice la consulta se resuelve
 -- sin TABLE ACCESS y sin SORT ORDER BY; si se pide otra columna u orden, el
--- optimizador vuelve a la tabla y ordena. NULL: en un índice B-tree de una
--- columna no se almacenan las claves totalmente nulas, y en ASC los NULL van
--- al final; aquí todas las columnas son NOT NULL, así que no afecta.
+-- optimizador vuelve a la tabla y ordena. NULL: un índice B-tree compuesto
+-- solo omite las filas cuyas columnas indexadas son TODAS nulas; si NOTA_FINAL
+-- admitiera NULL, esas filas seguirían en el índice (ID_GRUPO no es nulo) y en
+-- orden ASC aparecerían al final. Aquí ID_GRUPO y NOTA_FINAL son NOT NULL, así
+-- que el índice contiene todas las filas y puede resolver la consulta sin la tabla.
+
 -- ============================================================================
 -- 3. CLÚSTER INDEXADO · F-CLU-01 y F-CLU-02
 --    Se conservan las tablas originales (heap) y se copian MATRICULA y EVALUA
@@ -1072,24 +1205,42 @@ SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'IND04_DESPUES_DESC', 'TYPI
 PROMPT
 PROMPT ==================== 3. CLÚSTER ====================
 
--- ---- 3.1 Creación del clúster, su índice y las dos tablas -------------------
-CREATE CLUSTER CLU_MATRICULA_EVALUA (DNI_ALUMNO VARCHAR2(10)) SIZE 4096 INDEX;
+-- ---- 3.0 Tamaño por clave para fijar SIZE ----------------------------------
+-- SIZE es el espacio que se reserva para las filas de una clave. Se estima con
+-- las estadísticas de las tablas originales: bytes de una fila media de cada
+-- tabla por el número de filas de esa tabla, repartido entre los alumnos.
+PROMPT --- estimación de bytes por clave del clúster (DNI_ALUMNO)
+SELECT table_name, num_rows, avg_row_len
+FROM USER_TABLES WHERE table_name IN ('MATRICULA', 'EVALUA')
+ORDER BY table_name;
+SELECT ROUND(SUM(num_rows * avg_row_len)
+             / (SELECT COUNT(DISTINCT DNI_ALUMNO) FROM MATRICULA)) bytes_por_clave
+FROM USER_TABLES WHERE table_name IN ('MATRICULA', 'EVALUA');
 
+-- ---- 3.1 Creación del clúster, su índice y las dos tablas -------------------
+-- SIZE 1200: unas 2 matrículas y 20 evaluaciones por alumno, del orden de
+-- 1.000-1.100 bytes por clave (consulta anterior) más un margen. Con bloques
+-- de 8 KiB caben unas 6 claves por bloque.
+CREATE CLUSTER CLU_MATRICULA_EVALUA (DNI_ALUMNO VARCHAR2(10)) SIZE 1200 INDEX;
+
+-- El índice del clúster debe existir antes de insertar filas.
 CREATE INDEX IDX_CLU_MATRICULA_EVALUA ON CLUSTER CLU_MATRICULA_EVALUA;
 
+-- Copia de MATRICULA con las mismas restricciones que el original:
+-- PK, UNIQUE (alumno, curso), FK a ALUMNO y FK compuesta a GRUPO.
 CREATE TABLE MATRICULA_CLU (
     DNI_ALUMNO       VARCHAR2(10),
     ID_GRUPO         VARCHAR2(10),
     CURSO_ACADEMICO  VARCHAR2(9) NOT NULL,
     CONSTRAINT PK_MATRICULA_CLU PRIMARY KEY (DNI_ALUMNO, ID_GRUPO),
+    CONSTRAINT UQ_MATRICULA_CLU_ALUMNO_CURSO UNIQUE (DNI_ALUMNO, CURSO_ACADEMICO),
     CONSTRAINT FK_MATRICULA_CLU_ALUMNO FOREIGN KEY (DNI_ALUMNO)
         REFERENCES ALUMNO (DNI),
     CONSTRAINT FK_MATRICULA_CLU_GRUPO FOREIGN KEY (ID_GRUPO, CURSO_ACADEMICO)
-        REFERENCES GRUPO (ID_GRUPO, CURSO_ACADEMICO),
-    CONSTRAINT CK_MATRICULA_CLU_CURSO
-        CHECK (REGEXP_LIKE(CURSO_ACADEMICO, '^[0-9]{4}/[0-9]{4}$'))
+        REFERENCES GRUPO (ID_GRUPO, CURSO_ACADEMICO)
 ) CLUSTER CLU_MATRICULA_EVALUA (DNI_ALUMNO);
 
+-- Copia de EVALUA: la FK a la matrícula apunta a la copia MATRICULA_CLU.
 CREATE TABLE EVALUA_CLU (
     DNI_ALUMNO      VARCHAR2(10),
     COD_ASIGNATURA  VARCHAR2(10),
@@ -1099,10 +1250,8 @@ CREATE TABLE EVALUA_CLU (
     NOTA_FINAL      NUMBER(4,2)  NOT NULL,
     CONSTRAINT PK_EVALUA_CLU PRIMARY KEY
         (DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO),
-    -- FK entre tablas copiadas: apunta a la copia
     CONSTRAINT FK_EVALUA_CLU_MATRICULA FOREIGN KEY (DNI_ALUMNO, ID_GRUPO)
         REFERENCES MATRICULA_CLU (DNI_ALUMNO, ID_GRUPO),
-    -- FK equivalente hacia una tabla no copiada
     CONSTRAINT FK_EVALUA_CLU_IMPARTE FOREIGN KEY
         (COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO)
         REFERENCES IMPARTE (COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO),
@@ -1112,9 +1261,9 @@ CREATE TABLE EVALUA_CLU (
 ) CLUSTER CLU_MATRICULA_EVALUA (DNI_ALUMNO);
 
 -- ---- 3.2 Carga de las copias desde las tablas originales --------------------
+-- Primero la matrícula, para que la FK de EVALUA_CLU encuentre su referencia.
 INSERT INTO MATRICULA_CLU (DNI_ALUMNO, ID_GRUPO, CURSO_ACADEMICO)
 SELECT DNI_ALUMNO, ID_GRUPO, CURSO_ACADEMICO FROM MATRICULA;
-COMMIT;
 
 INSERT INTO EVALUA_CLU (DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO,
                         CONVOCATORIA, NOTA_FINAL)
@@ -1123,55 +1272,62 @@ FROM EVALUA;
 COMMIT;
 
 BEGIN
-    DBMS_STATS.GATHER_TABLE_STATS(ownname => USER, tabname => 'MATRICULA_CLU',
-                                  cascade => TRUE, degree => 4);
-    DBMS_STATS.GATHER_TABLE_STATS(ownname => USER, tabname => 'EVALUA_CLU',
-                                  cascade => TRUE, degree => 4);
-    DBMS_STATS.GATHER_INDEX_STATS(ownname => USER, indname => 'IDX_CLU_MATRICULA_EVALUA');
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'MATRICULA_CLU', cascade => TRUE);
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'EVALUA_CLU',    cascade => TRUE);
 END;
 /
 
--- ---- 3.3 Comprobación de equivalencia en ambos sentidos ---------------------
+-- ---- 3.3 Comprobación de equivalencia ----------------------------------------
 PROMPT --- recuentos originales y copias
+PROMPT Esperado: MATRICULA 3004 / 3004 y EVALUA 30003 / 30003
 SELECT 'MATRICULA' relacion, (SELECT COUNT(*) FROM MATRICULA) originales,
        (SELECT COUNT(*) FROM MATRICULA_CLU) copias FROM DUAL
 UNION ALL
 SELECT 'EVALUA', (SELECT COUNT(*) FROM EVALUA), (SELECT COUNT(*) FROM EVALUA_CLU)
 FROM DUAL;
 
-PROMPT --- diferencias en ambos sentidos (debe dar 0)
-SELECT COUNT(*) diferencias_matricula FROM (
-    (SELECT DNI_ALUMNO, ID_GRUPO, CURSO_ACADEMICO FROM MATRICULA
-     MINUS
-     SELECT DNI_ALUMNO, ID_GRUPO, CURSO_ACADEMICO FROM MATRICULA_CLU)
-    UNION ALL
-    (SELECT DNI_ALUMNO, ID_GRUPO, CURSO_ACADEMICO FROM MATRICULA_CLU
-     MINUS
-     SELECT DNI_ALUMNO, ID_GRUPO, CURSO_ACADEMICO FROM MATRICULA)
-);
+PROMPT --- diferencias en ambos sentidos
+PROMPT Esperado: 0 en los cuatro casos
+SELECT 'MATRICULA - MATRICULA_CLU' caso, COUNT(*) diferencias FROM (
+    SELECT DNI_ALUMNO, ID_GRUPO, CURSO_ACADEMICO FROM MATRICULA
+    MINUS
+    SELECT DNI_ALUMNO, ID_GRUPO, CURSO_ACADEMICO FROM MATRICULA_CLU)
+UNION ALL
+SELECT 'MATRICULA_CLU - MATRICULA', COUNT(*) FROM (
+    SELECT DNI_ALUMNO, ID_GRUPO, CURSO_ACADEMICO FROM MATRICULA_CLU
+    MINUS
+    SELECT DNI_ALUMNO, ID_GRUPO, CURSO_ACADEMICO FROM MATRICULA)
+UNION ALL
+SELECT 'EVALUA - EVALUA_CLU', COUNT(*) FROM (
+    SELECT DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO, CONVOCATORIA, NOTA_FINAL
+    FROM EVALUA
+    MINUS
+    SELECT DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO, CONVOCATORIA, NOTA_FINAL
+    FROM EVALUA_CLU)
+UNION ALL
+SELECT 'EVALUA_CLU - EVALUA', COUNT(*) FROM (
+    SELECT DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO, CONVOCATORIA, NOTA_FINAL
+    FROM EVALUA_CLU
+    MINUS
+    SELECT DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO, CONVOCATORIA, NOTA_FINAL
+    FROM EVALUA);
 
-SELECT COUNT(*) diferencias_evalua FROM (
-    (SELECT DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO, CONVOCATORIA, NOTA_FINAL
-     FROM EVALUA
-     MINUS
-     SELECT DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO, CONVOCATORIA, NOTA_FINAL
-     FROM EVALUA_CLU)
-    UNION ALL
-    (SELECT DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO, CONVOCATORIA, NOTA_FINAL
-     FROM EVALUA_CLU
-     MINUS
-     SELECT DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO, CONVOCATORIA, NOTA_FINAL
-     FROM EVALUA)
-);
-
-PROMPT --- duplicados: veces que aparece cada (alumno, grupo) en EVALUA (debe coincidir)
-SELECT COUNT(*) discrepancias FROM (
+-- MINUS elimina duplicados: se comprueba además cuántas veces aparece cada
+-- (alumno, grupo) en EVALUA y en la copia, en los dos sentidos.
+PROMPT --- repeticiones por (alumno, grupo) en EVALUA y EVALUA_CLU
+PROMPT Esperado: 0 discrepancias en ambos sentidos
+SELECT 'EVALUA - EVALUA_CLU' caso, COUNT(*) discrepancias FROM (
     SELECT DNI_ALUMNO, ID_GRUPO, COUNT(*) n FROM EVALUA GROUP BY DNI_ALUMNO, ID_GRUPO
     MINUS
-    SELECT DNI_ALUMNO, ID_GRUPO, COUNT(*) FROM EVALUA_CLU GROUP BY DNI_ALUMNO, ID_GRUPO
-);
+    SELECT DNI_ALUMNO, ID_GRUPO, COUNT(*) n FROM EVALUA_CLU GROUP BY DNI_ALUMNO, ID_GRUPO)
+UNION ALL
+SELECT 'EVALUA_CLU - EVALUA', COUNT(*) FROM (
+    SELECT DNI_ALUMNO, ID_GRUPO, COUNT(*) n FROM EVALUA_CLU GROUP BY DNI_ALUMNO, ID_GRUPO
+    MINUS
+    SELECT DNI_ALUMNO, ID_GRUPO, COUNT(*) n FROM EVALUA GROUP BY DNI_ALUMNO, ID_GRUPO);
 
 PROMPT --- filas por clave del clúster (media y máximo)
+PROMPT Esperado: 1503 claves, media 21,96, máximo 22
 SELECT COUNT(*) claves, ROUND(AVG(n), 2) media, MAX(n) maximo
 FROM (
     SELECT DNI_ALUMNO, COUNT(*) n
@@ -1192,46 +1348,96 @@ FROM USER_TABLES WHERE cluster_name = 'CLU_MATRICULA_EVALUA'
 ORDER BY table_name;
 
 PROMPT --- USER_INDEXES (índice del clúster)
-SELECT index_name, index_type, table_name, tablespace_name
+SELECT index_name, index_type, table_name, status
 FROM USER_INDEXES WHERE index_name = 'IDX_CLU_MATRICULA_EVALUA';
 
-PROMPT --- USER_CONSTRAINTS
+PROMPT --- USER_CONSTRAINTS de las copias
 SELECT table_name, constraint_name, constraint_type, status
 FROM USER_CONSTRAINTS
 WHERE table_name IN ('MATRICULA_CLU', 'EVALUA_CLU')
 ORDER BY table_name, constraint_type, constraint_name;
 
+PROMPT --- USER_CONSTRAINTS de los originales (para comparar)
+SELECT table_name, constraint_name, constraint_type, status
+FROM USER_CONSTRAINTS
+WHERE table_name IN ('MATRICULA', 'EVALUA')
+ORDER BY table_name, constraint_type, constraint_name;
+
+PROMPT --- índices disponibles en originales y copias
+SELECT table_name, index_name, index_type
+FROM USER_INDEXES
+WHERE table_name IN ('MATRICULA', 'EVALUA', 'MATRICULA_CLU', 'EVALUA_CLU',
+                     'CLU_MATRICULA_EVALUA')
+ORDER BY table_name, index_name;
+
+PROMPT --- espacio: tablas heap frente a clúster
+SELECT segment_name, segment_type, blocks, ROUND(bytes / 1024) kib
+FROM USER_SEGMENTS
+WHERE segment_name IN ('MATRICULA', 'EVALUA', 'CLU_MATRICULA_EVALUA',
+                       'IDX_CLU_MATRICULA_EVALUA')
+ORDER BY segment_type, segment_name;
+
 -- ---- 3.5 F-CLU-01 · JOIN por la clave del clúster --------------------------
--- Operación: expediente de un alumno uniendo su matrícula con sus evaluaciones.
+-- Operación: expediente de un alumno. Cada evaluación se une con SU
+-- matrícula (mismo alumno y mismo grupo), no con todas las del alumno.
 PROMPT
-PROMPT ---------- F-CLU-01 · JOIN por DNI_ALUMNO ----------
+PROMPT ---------- F-CLU-01 · expediente de un alumno: MATRICULA JOIN EVALUA ----------
 
 PROMPT --- ANTES · tablas originales (heap)
 EXPLAIN PLAN SET STATEMENT_ID = 'CLU01_ANTES' FOR
 SELECT M.ID_GRUPO, M.CURSO_ACADEMICO, E.COD_ASIGNATURA, E.NOTA_FINAL
 FROM MATRICULA M
-JOIN EVALUA E ON E.DNI_ALUMNO = M.DNI_ALUMNO
+JOIN EVALUA E ON E.DNI_ALUMNO = M.DNI_ALUMNO AND E.ID_GRUPO = M.ID_GRUPO
 WHERE M.DNI_ALUMNO = '80000001Q';
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'CLU01_ANTES', 'TYPICAL'));
+PROMPT Esperado: 20 filas, suma de notas 19,4
 SELECT COUNT(*) filas, ROUND(SUM(E.NOTA_FINAL), 2) suma_notas
-FROM MATRICULA M JOIN EVALUA E ON E.DNI_ALUMNO = M.DNI_ALUMNO
+FROM MATRICULA M
+JOIN EVALUA E ON E.DNI_ALUMNO = M.DNI_ALUMNO AND E.ID_GRUPO = M.ID_GRUPO
 WHERE M.DNI_ALUMNO = '80000001Q';
 
 PROMPT --- DESPUÉS · tablas del clúster
 EXPLAIN PLAN SET STATEMENT_ID = 'CLU01_DESPUES' FOR
 SELECT M.ID_GRUPO, M.CURSO_ACADEMICO, E.COD_ASIGNATURA, E.NOTA_FINAL
 FROM MATRICULA_CLU M
-JOIN EVALUA_CLU E ON E.DNI_ALUMNO = M.DNI_ALUMNO
+JOIN EVALUA_CLU E ON E.DNI_ALUMNO = M.DNI_ALUMNO AND E.ID_GRUPO = M.ID_GRUPO
 WHERE M.DNI_ALUMNO = '80000001Q';
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'CLU01_DESPUES', 'TYPICAL'));
+PROMPT Esperado: 20 filas, suma de notas 19,4
 SELECT COUNT(*) filas, ROUND(SUM(E.NOTA_FINAL), 2) suma_notas
-FROM MATRICULA_CLU M JOIN EVALUA_CLU E ON E.DNI_ALUMNO = M.DNI_ALUMNO
+FROM MATRICULA_CLU M
+JOIN EVALUA_CLU E ON E.DNI_ALUMNO = M.DNI_ALUMNO AND E.ID_GRUPO = M.ID_GRUPO
 WHERE M.DNI_ALUMNO = '80000001Q';
 
+PROMPT --- mismas filas en heap y clúster (diferencias en ambos sentidos)
+PROMPT Esperado: 0 y 0
+SELECT 'HEAP - CLU' caso, COUNT(*) diferencias FROM (
+    SELECT M.ID_GRUPO, M.CURSO_ACADEMICO, E.COD_ASIGNATURA, E.NOTA_FINAL
+    FROM MATRICULA M
+    JOIN EVALUA E ON E.DNI_ALUMNO = M.DNI_ALUMNO AND E.ID_GRUPO = M.ID_GRUPO
+    WHERE M.DNI_ALUMNO = '80000001Q'
+    MINUS
+    SELECT M.ID_GRUPO, M.CURSO_ACADEMICO, E.COD_ASIGNATURA, E.NOTA_FINAL
+    FROM MATRICULA_CLU M
+    JOIN EVALUA_CLU E ON E.DNI_ALUMNO = M.DNI_ALUMNO AND E.ID_GRUPO = M.ID_GRUPO
+    WHERE M.DNI_ALUMNO = '80000001Q')
+UNION ALL
+SELECT 'CLU - HEAP', COUNT(*) FROM (
+    SELECT M.ID_GRUPO, M.CURSO_ACADEMICO, E.COD_ASIGNATURA, E.NOTA_FINAL
+    FROM MATRICULA_CLU M
+    JOIN EVALUA_CLU E ON E.DNI_ALUMNO = M.DNI_ALUMNO AND E.ID_GRUPO = M.ID_GRUPO
+    WHERE M.DNI_ALUMNO = '80000001Q'
+    MINUS
+    SELECT M.ID_GRUPO, M.CURSO_ACADEMICO, E.COD_ASIGNATURA, E.NOTA_FINAL
+    FROM MATRICULA M
+    JOIN EVALUA E ON E.DNI_ALUMNO = M.DNI_ALUMNO AND E.ID_GRUPO = M.ID_GRUPO
+    WHERE M.DNI_ALUMNO = '80000001Q');
+
 -- ---- 3.6 F-CLU-02 · operación menos favorable ------------------------------
--- Operación: consultar una sola tabla por una clave que NO es la del clúster.
+-- Operación: alumnos de un grupo. Consulta una sola tabla por una clave que
+-- NO es la del clúster.
 PROMPT
-PROMPT ---------- F-CLU-02 · consulta de una tabla por ID_GRUPO ----------
+PROMPT ---------- F-CLU-02 · alumnos de un grupo (una tabla, otra clave) ----------
 
 PROMPT --- ANTES · MATRICULA (heap)
 EXPLAIN PLAN SET STATEMENT_ID = 'CLU02_ANTES' FOR
@@ -1239,6 +1445,7 @@ SELECT DNI_ALUMNO, CURSO_ACADEMICO
 FROM MATRICULA
 WHERE ID_GRUPO = 'G01';
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'CLU02_ANTES', 'TYPICAL'));
+PROMPT Esperado: 25 filas
 SELECT COUNT(*) filas FROM MATRICULA WHERE ID_GRUPO = 'G01';
 
 PROMPT --- DESPUÉS · MATRICULA_CLU (clúster)
@@ -1247,47 +1454,48 @@ SELECT DNI_ALUMNO, CURSO_ACADEMICO
 FROM MATRICULA_CLU
 WHERE ID_GRUPO = 'G01';
 SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'CLU02_DESPUES', 'TYPICAL'));
+PROMPT Esperado: 25 filas
 SELECT COUNT(*) filas FROM MATRICULA_CLU WHERE ID_GRUPO = 'G01';
 
--- ---- 3.7 Pruebas de restricciones sobre las copias -------------------------
--- Válida: borrado de una evaluación de la copia (se deshace con ROLLBACK).
-PROMPT --- operación válida sobre la copia (se deshace después)
-SELECT COUNT(*) filas_antes FROM EVALUA_CLU
+PROMPT --- mismas filas en heap y clúster (diferencias en ambos sentidos)
+PROMPT Esperado: 0 y 0
+SELECT 'HEAP - CLU' caso, COUNT(*) diferencias FROM (
+    SELECT DNI_ALUMNO, CURSO_ACADEMICO FROM MATRICULA WHERE ID_GRUPO = 'G01'
+    MINUS
+    SELECT DNI_ALUMNO, CURSO_ACADEMICO FROM MATRICULA_CLU WHERE ID_GRUPO = 'G01')
+UNION ALL
+SELECT 'CLU - HEAP', COUNT(*) FROM (
+    SELECT DNI_ALUMNO, CURSO_ACADEMICO FROM MATRICULA_CLU WHERE ID_GRUPO = 'G01'
+    MINUS
+    SELECT DNI_ALUMNO, CURSO_ACADEMICO FROM MATRICULA WHERE ID_GRUPO = 'G01');
+
+-- ---- 3.7 Operación válida de P1 sobre las copias ---------------------------
+-- Modificación de una nota (operación habitual de P1) y restauración con
+-- ROLLBACK, que aquí sí sirve porque no se ha confirmado.
+-- La operación que debe rechazarse por una restricción está en el fichero de
+-- pruebas de error (pruebas 6 y 7), fuera del recorrido principal.
+PROMPT --- operación válida sobre la copia: modificar una nota y deshacerla
+PROMPT Esperado: nota 0,21 antes, 1,21 tras la modificación y 0,21 tras ROLLBACK
+SELECT NOTA_FINAL nota_antes FROM EVALUA_CLU
 WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
-DELETE FROM EVALUA_CLU
+UPDATE EVALUA_CLU SET NOTA_FINAL = NOTA_FINAL + 1
 WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
-SELECT COUNT(*) filas_tras_borrado FROM EVALUA_CLU
+SELECT NOTA_FINAL nota_modificada FROM EVALUA_CLU
 WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
 ROLLBACK;
-SELECT COUNT(*) filas_tras_rollback FROM EVALUA_CLU
+SELECT NOTA_FINAL nota_tras_rollback FROM EVALUA_CLU
 WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
 
--- Rechazada: la FK entre tablas copiadas debe impedir una matrícula inexistente.
-PROMPT --- operación rechazada por restricción (error esperado)
-DECLARE
-    v_error VARCHAR2(300);
-BEGIN
-    INSERT INTO EVALUA_CLU (DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO,
-                            CONVOCATORIA, NOTA_FINAL)
-    VALUES ('99999999Z', 'AS01', '900000000001', 'G01', 'ORDINARIA', 5.00);
-    DBMS_OUTPUT.PUT_LINE('INESPERADO: la inserción fue aceptada');
-EXCEPTION
-    WHEN OTHERS THEN
-        v_error := SQLERRM;
-        DBMS_OUTPUT.PUT_LINE('Esperado ORA-02291 · obtenido: ' || v_error);
-        ROLLBACK;
-END;
-/
 -- ============================================================================
 -- 4. VISTAS MATERIALIZADAS · F-VM-01 y F-VM-02
 --    Ambas con BUILD IMMEDIATE, REFRESH COMPLETE ON DEMAND y
---    DISABLE QUERY REWRITE. Se prueban los cinco pasos del enunciado:
+--    DISABLE QUERY REWRITE; las consultas leen directamente la VM.
+--    Pruebas del enunciado:
 --    1) situación inicial, 2) cambio + COMMIT (VM desactualizada),
---    3) refresco completo, 4) restauración + COMMIT, 5) refresco final.
+--    3) refresco completo, 4) restauración + COMMIT (VM desactualizada otra vez),
+--    5) refresco final sin diferencias en ningún sentido.
+--    En cada paso se consulta USER_MVIEWS con la hora del último refresco.
 -- ============================================================================
-PROMPT
-PROMPT ==================== 4. VISTAS MATERIALIZADAS ====================
-
 PROMPT
 PROMPT ==================== 4. VISTAS MATERIALIZADAS ====================
 
@@ -1295,112 +1503,151 @@ PROMPT ==================== 4. VISTAS MATERIALIZADAS ====================
 -- F-VM-01 · agregación sobre una tabla y vista ordinaria equivalente
 -- ----------------------------------------------------------------------------
 PROMPT
-PROMPT ---------- F-VM-01 · MV_EVALUA_GRUPO_ASIG + vista ordinaria ----------
+PROMPT ---------- F-VM-01 · MV_EVALUA_GRUPO_ASIG y vista ordinaria V_EVALUA_GRUPO_ASIG ----------
 
 CREATE MATERIALIZED VIEW MV_EVALUA_GRUPO_ASIG
 BUILD IMMEDIATE REFRESH COMPLETE ON DEMAND DISABLE QUERY REWRITE
 AS
 SELECT ID_GRUPO, COD_ASIGNATURA,
-       COUNT(*)                 AS NUM_EVALUACIONES,
+       COUNT(*)                  AS NUM_EVALUACIONES,
        ROUND(AVG(NOTA_FINAL), 2) AS NOTA_MEDIA,
-       MIN(NOTA_FINAL)          AS NOTA_MINIMA,
-       MAX(NOTA_FINAL)          AS NOTA_MAXIMA
+       MIN(NOTA_FINAL)           AS NOTA_MINIMA,
+       MAX(NOTA_FINAL)           AS NOTA_MAXIMA
 FROM EVALUA
 GROUP BY ID_GRUPO, COD_ASIGNATURA;
 
 CREATE OR REPLACE VIEW V_EVALUA_GRUPO_ASIG AS
 SELECT ID_GRUPO, COD_ASIGNATURA,
-       COUNT(*)                 AS NUM_EVALUACIONES,
+       COUNT(*)                  AS NUM_EVALUACIONES,
        ROUND(AVG(NOTA_FINAL), 2) AS NOTA_MEDIA,
-       MIN(NOTA_FINAL)          AS NOTA_MINIMA,
-       MAX(NOTA_FINAL)          AS NOTA_MAXIMA
+       MIN(NOTA_FINAL)           AS NOTA_MINIMA,
+       MAX(NOTA_FINAL)           AS NOTA_MAXIMA
 FROM EVALUA
 GROUP BY ID_GRUPO, COD_ASIGNATURA;
 
+BEGIN
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'MV_EVALUA_GRUPO_ASIG', cascade => TRUE);
+END;
+/
+
+PROMPT --- volumen y espacio de la VM
+PROMPT Esperado: 1202 filas (120 grupos x 10 asignaturas + 2 de los datos semilla)
+SELECT COUNT(*) filas_vm FROM MV_EVALUA_GRUPO_ASIG;
+SELECT segment_name, segment_type, blocks, ROUND(bytes / 1024) kib
+FROM USER_SEGMENTS WHERE segment_name = 'MV_EVALUA_GRUPO_ASIG';
+
 PROMPT --- configuración en USER_MVIEWS
-SELECT mview_name, build_mode, refresh_mode, refresh_method,
-       rewrite_enabled, staleness, last_refresh_date
-FROM USER_MVIEWS
-WHERE mview_name IN ('MV_EVALUA_GRUPO_ASIG');
+SELECT mview_name, build_mode, refresh_mode, refresh_method, rewrite_enabled,
+       staleness, compile_state,
+       TO_CHAR(last_refresh_date, 'DD/MM/YYYY HH24:MI:SS') ultimo_refresco
+FROM USER_MVIEWS WHERE mview_name = 'MV_EVALUA_GRUPO_ASIG';
 
-PROMPT --- PASO 1 · situación inicial: vista y VM coinciden (0 diferencias)
+PROMPT --- plan · consulta sobre la tabla original (lo que ejecuta la vista ordinaria)
+EXPLAIN PLAN SET STATEMENT_ID = 'VM01_ORIGINAL' FOR
+SELECT ID_GRUPO, COD_ASIGNATURA, COUNT(*), ROUND(AVG(NOTA_FINAL), 2),
+       MIN(NOTA_FINAL), MAX(NOTA_FINAL)
+FROM EVALUA
+GROUP BY ID_GRUPO, COD_ASIGNATURA;
+SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'VM01_ORIGINAL', 'TYPICAL'));
+
+PROMPT --- plan · consulta equivalente sobre la vista ordinaria
+EXPLAIN PLAN SET STATEMENT_ID = 'VM01_VISTA' FOR
+SELECT * FROM V_EVALUA_GRUPO_ASIG;
+SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'VM01_VISTA', 'TYPICAL'));
+
+PROMPT --- plan · consulta equivalente sobre la VM
+EXPLAIN PLAN SET STATEMENT_ID = 'VM01_VM' FOR
+SELECT * FROM MV_EVALUA_GRUPO_ASIG;
+SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'VM01_VM', 'TYPICAL'));
+
+-- La fila de control es G01/AS01 (25 evaluaciones). El cambio de prueba
+-- sube 1 punto la nota de 80000001Q en AS01, que pasa de 0,21 a 1,21.
+PROMPT --- PASO 1 · situación inicial
+PROMPT Esperado: VISTA y VM iguales en G01/AS01 (media 4,96); 0 diferencias
+SELECT 'VISTA' origen, NUM_EVALUACIONES, NOTA_MEDIA, NOTA_MINIMA, NOTA_MAXIMA
+FROM V_EVALUA_GRUPO_ASIG WHERE ID_GRUPO = 'G01' AND COD_ASIGNATURA = 'AS01'
+UNION ALL
+SELECT 'VM', NUM_EVALUACIONES, NOTA_MEDIA, NOTA_MINIMA, NOTA_MAXIMA
+FROM MV_EVALUA_GRUPO_ASIG WHERE ID_GRUPO = 'G01' AND COD_ASIGNATURA = 'AS01';
 SELECT COUNT(*) diferencias FROM (
-    (SELECT * FROM V_EVALUA_GRUPO_ASIG
-     MINUS
-     SELECT * FROM MV_EVALUA_GRUPO_ASIG)
+    (SELECT * FROM V_EVALUA_GRUPO_ASIG MINUS SELECT * FROM MV_EVALUA_GRUPO_ASIG)
     UNION ALL
-    (SELECT * FROM MV_EVALUA_GRUPO_ASIG
-     MINUS
-     SELECT * FROM V_EVALUA_GRUPO_ASIG)
-);
+    (SELECT * FROM MV_EVALUA_GRUPO_ASIG MINUS SELECT * FROM V_EVALUA_GRUPO_ASIG));
 
-PROMPT --- PASO 2 · modificar EVALUA y COMMIT: la vista cambia, la VM no
+PROMPT --- PASO 2 · modificar EVALUA y COMMIT
 UPDATE EVALUA SET NOTA_FINAL = NOTA_FINAL + 1
 WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
 COMMIT;
-
-SELECT V.ID_GRUPO, V.COD_ASIGNATURA, V.NOTA_MEDIA media_vista, M.NOTA_MEDIA media_vm
-FROM V_EVALUA_GRUPO_ASIG V
-JOIN MV_EVALUA_GRUPO_ASIG M
-  ON M.ID_GRUPO = V.ID_GRUPO AND M.COD_ASIGNATURA = V.COD_ASIGNATURA
-WHERE V.NOTA_MEDIA <> M.NOTA_MEDIA;
-
+PROMPT Esperado: la VISTA refleja el cambio (media 5) y la VM conserva el dato anterior (4,96);
+PROMPT           2 diferencias (la fila G01/AS01 contada en cada sentido)
+SELECT 'VISTA' origen, NUM_EVALUACIONES, NOTA_MEDIA, NOTA_MINIMA, NOTA_MAXIMA
+FROM V_EVALUA_GRUPO_ASIG WHERE ID_GRUPO = 'G01' AND COD_ASIGNATURA = 'AS01'
+UNION ALL
+SELECT 'VM', NUM_EVALUACIONES, NOTA_MEDIA, NOTA_MINIMA, NOTA_MAXIMA
+FROM MV_EVALUA_GRUPO_ASIG WHERE ID_GRUPO = 'G01' AND COD_ASIGNATURA = 'AS01';
 SELECT COUNT(*) diferencias FROM (
-    (SELECT * FROM V_EVALUA_GRUPO_ASIG
-     MINUS
-     SELECT * FROM MV_EVALUA_GRUPO_ASIG)
+    (SELECT * FROM V_EVALUA_GRUPO_ASIG MINUS SELECT * FROM MV_EVALUA_GRUPO_ASIG)
     UNION ALL
-    (SELECT * FROM MV_EVALUA_GRUPO_ASIG
-     MINUS
-     SELECT * FROM V_EVALUA_GRUPO_ASIG)
-);
+    (SELECT * FROM MV_EVALUA_GRUPO_ASIG MINUS SELECT * FROM V_EVALUA_GRUPO_ASIG));
+SELECT mview_name, staleness, compile_state,
+       TO_CHAR(last_refresh_date, 'DD/MM/YYYY HH24:MI:SS') ultimo_refresco
+FROM USER_MVIEWS WHERE mview_name = 'MV_EVALUA_GRUPO_ASIG';
 
-PROMPT --- PASO 3 · refresco completo: la VM se actualiza
+PROMPT --- PASO 3 · refresco completo
 EXEC DBMS_MVIEW.REFRESH('MV_EVALUA_GRUPO_ASIG', 'C');
-
+PROMPT Esperado: VISTA y VM con media 5; 0 diferencias; hora de refresco posterior a la del paso 2
+SELECT 'VISTA' origen, NUM_EVALUACIONES, NOTA_MEDIA, NOTA_MINIMA, NOTA_MAXIMA
+FROM V_EVALUA_GRUPO_ASIG WHERE ID_GRUPO = 'G01' AND COD_ASIGNATURA = 'AS01'
+UNION ALL
+SELECT 'VM', NUM_EVALUACIONES, NOTA_MEDIA, NOTA_MINIMA, NOTA_MAXIMA
+FROM MV_EVALUA_GRUPO_ASIG WHERE ID_GRUPO = 'G01' AND COD_ASIGNATURA = 'AS01';
 SELECT COUNT(*) diferencias FROM (
-    (SELECT * FROM V_EVALUA_GRUPO_ASIG
-     MINUS
-     SELECT * FROM MV_EVALUA_GRUPO_ASIG)
+    (SELECT * FROM V_EVALUA_GRUPO_ASIG MINUS SELECT * FROM MV_EVALUA_GRUPO_ASIG)
     UNION ALL
-    (SELECT * FROM MV_EVALUA_GRUPO_ASIG
-     MINUS
-     SELECT * FROM V_EVALUA_GRUPO_ASIG)
-);
+    (SELECT * FROM MV_EVALUA_GRUPO_ASIG MINUS SELECT * FROM V_EVALUA_GRUPO_ASIG));
+SELECT mview_name, staleness, compile_state,
+       TO_CHAR(last_refresh_date, 'DD/MM/YYYY HH24:MI:SS') ultimo_refresco
+FROM USER_MVIEWS WHERE mview_name = 'MV_EVALUA_GRUPO_ASIG';
 
-SELECT mview_name, staleness, last_refresh_date FROM USER_MVIEWS
-WHERE mview_name = 'MV_EVALUA_GRUPO_ASIG';
-
-PROMPT --- PASO 4 · restaurar el dato y COMMIT: la VM vuelve a quedar desfasada
+PROMPT --- PASO 4 · restaurar el dato (operación inversa) y COMMIT
 UPDATE EVALUA SET NOTA_FINAL = NOTA_FINAL - 1
 WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
 COMMIT;
-
+PROMPT Esperado: VISTA con media 4,96 y VM todavía con 5; 2 diferencias
+SELECT 'VISTA' origen, NUM_EVALUACIONES, NOTA_MEDIA, NOTA_MINIMA, NOTA_MAXIMA
+FROM V_EVALUA_GRUPO_ASIG WHERE ID_GRUPO = 'G01' AND COD_ASIGNATURA = 'AS01'
+UNION ALL
+SELECT 'VM', NUM_EVALUACIONES, NOTA_MEDIA, NOTA_MINIMA, NOTA_MAXIMA
+FROM MV_EVALUA_GRUPO_ASIG WHERE ID_GRUPO = 'G01' AND COD_ASIGNATURA = 'AS01';
 SELECT COUNT(*) diferencias FROM (
-    (SELECT * FROM V_EVALUA_GRUPO_ASIG
-     MINUS
-     SELECT * FROM MV_EVALUA_GRUPO_ASIG)
+    (SELECT * FROM V_EVALUA_GRUPO_ASIG MINUS SELECT * FROM MV_EVALUA_GRUPO_ASIG)
     UNION ALL
-    (SELECT * FROM MV_EVALUA_GRUPO_ASIG
-     MINUS
-     SELECT * FROM V_EVALUA_GRUPO_ASIG)
-);
+    (SELECT * FROM MV_EVALUA_GRUPO_ASIG MINUS SELECT * FROM V_EVALUA_GRUPO_ASIG));
+SELECT mview_name, staleness, compile_state,
+       TO_CHAR(last_refresh_date, 'DD/MM/YYYY HH24:MI:SS') ultimo_refresco
+FROM USER_MVIEWS WHERE mview_name = 'MV_EVALUA_GRUPO_ASIG';
 
-PROMPT --- PASO 5 · refresco final: sin diferencias en ningún sentido
+PROMPT --- PASO 5 · refresco final
 EXEC DBMS_MVIEW.REFRESH('MV_EVALUA_GRUPO_ASIG', 'C');
-
-SELECT COUNT(*) diferencias FROM (
-    (SELECT * FROM V_EVALUA_GRUPO_ASIG
-     MINUS
-     SELECT * FROM MV_EVALUA_GRUPO_ASIG)
-    UNION ALL
-    (SELECT * FROM MV_EVALUA_GRUPO_ASIG
-     MINUS
-     SELECT * FROM V_EVALUA_GRUPO_ASIG)
-);
+PROMPT Esperado: VISTA y VM con media 4,96; 0 diferencias en ningún sentido
+SELECT 'VISTA' origen, NUM_EVALUACIONES, NOTA_MEDIA, NOTA_MINIMA, NOTA_MAXIMA
+FROM V_EVALUA_GRUPO_ASIG WHERE ID_GRUPO = 'G01' AND COD_ASIGNATURA = 'AS01'
+UNION ALL
+SELECT 'VM', NUM_EVALUACIONES, NOTA_MEDIA, NOTA_MINIMA, NOTA_MAXIMA
+FROM MV_EVALUA_GRUPO_ASIG WHERE ID_GRUPO = 'G01' AND COD_ASIGNATURA = 'AS01';
+SELECT 'VISTA - VM' caso, COUNT(*) diferencias FROM (
+    SELECT * FROM V_EVALUA_GRUPO_ASIG MINUS SELECT * FROM MV_EVALUA_GRUPO_ASIG)
+UNION ALL
+SELECT 'VM - VISTA', COUNT(*) FROM (
+    SELECT * FROM MV_EVALUA_GRUPO_ASIG MINUS SELECT * FROM V_EVALUA_GRUPO_ASIG);
+SELECT mview_name, staleness, compile_state,
+       TO_CHAR(last_refresh_date, 'DD/MM/YYYY HH24:MI:SS') ultimo_refresco
+FROM USER_MVIEWS WHERE mview_name = 'MV_EVALUA_GRUPO_ASIG';
 
 -- ----------------------------------------------------------------------------
 -- F-VM-02 · agregación con JOIN de dos tablas y GROUP BY
+-- Se prueba un cambio en cada tabla del JOIN por separado (a: ASIGNATURA,
+-- b: EVALUA), con los pasos 2 a 5 completos para cada uno.
 -- ----------------------------------------------------------------------------
 PROMPT
 PROMPT ---------- F-VM-02 · MV_ASIG_RENDIMIENTO (EVALUA JOIN ASIGNATURA) ----------
@@ -1411,115 +1658,263 @@ AS
 SELECT S.COD_ASIGNATURA, S.NOMBRE,
        COUNT(E.NOTA_FINAL)         AS NUM_EVALUACIONES,
        SUM(E.NOTA_FINAL)           AS SUMA_NOTAS,
-       ROUND(AVG(E.NOTA_FINAL), 2)  AS NOTA_MEDIA
+       ROUND(AVG(E.NOTA_FINAL), 2) AS NOTA_MEDIA
 FROM EVALUA E
 JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
 GROUP BY S.COD_ASIGNATURA, S.NOMBRE;
 
-PROMPT --- configuración en USER_MVIEWS
-SELECT mview_name, build_mode, refresh_mode, refresh_method,
-       rewrite_enabled, staleness, last_refresh_date
-FROM USER_MVIEWS
-WHERE mview_name = 'MV_ASIG_RENDIMIENTO';
+BEGIN
+    DBMS_STATS.GATHER_TABLE_STATS(USER, 'MV_ASIG_RENDIMIENTO', cascade => TRUE);
+END;
+/
 
-PROMPT --- PASO 1 · situación inicial (0 diferencias)
+PROMPT --- volumen y espacio de la VM
+PROMPT Esperado: 12 filas (asignaturas con evaluaciones)
+SELECT COUNT(*) filas_vm FROM MV_ASIG_RENDIMIENTO;
+SELECT segment_name, segment_type, blocks, ROUND(bytes / 1024) kib
+FROM USER_SEGMENTS WHERE segment_name = 'MV_ASIG_RENDIMIENTO';
+
+PROMPT --- configuración en USER_MVIEWS
+SELECT mview_name, build_mode, refresh_mode, refresh_method, rewrite_enabled,
+       staleness, compile_state,
+       TO_CHAR(last_refresh_date, 'DD/MM/YYYY HH24:MI:SS') ultimo_refresco
+FROM USER_MVIEWS WHERE mview_name = 'MV_ASIG_RENDIMIENTO';
+
+PROMPT --- plan · consulta sobre las tablas originales
+EXPLAIN PLAN SET STATEMENT_ID = 'VM02_ORIGINAL' FOR
+SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL),
+       ROUND(AVG(E.NOTA_FINAL), 2)
+FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+GROUP BY S.COD_ASIGNATURA, S.NOMBRE;
+SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'VM02_ORIGINAL', 'TYPICAL'));
+
+PROMPT --- plan · consulta equivalente sobre la VM
+EXPLAIN PLAN SET STATEMENT_ID = 'VM02_VM' FOR
+SELECT * FROM MV_ASIG_RENDIMIENTO;
+SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY('PLAN_TABLE', 'VM02_VM', 'TYPICAL'));
+
+PROMPT --- PASO 1 · situación inicial
+PROMPT Esperado: 0 diferencias entre la consulta de definición y la VM
 SELECT COUNT(*) diferencias FROM (
-    (SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL) n, SUM(E.NOTA_FINAL) sn, ROUND(AVG(E.NOTA_FINAL), 2) m
+    (SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
      FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
      GROUP BY S.COD_ASIGNATURA, S.NOMBRE
-     MINUS
-     SELECT * FROM MV_ASIG_RENDIMIENTO)
+     MINUS SELECT * FROM MV_ASIG_RENDIMIENTO)
     UNION ALL
     (SELECT * FROM MV_ASIG_RENDIMIENTO
      MINUS
      SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
      FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
-     GROUP BY S.COD_ASIGNATURA, S.NOMBRE)
-);
+     GROUP BY S.COD_ASIGNATURA, S.NOMBRE));
 
-PROMPT --- PASO 2a · cambio en ASIGNATURA (tabla del JOIN) y COMMIT
+-- ---- Cambio a: tabla ASIGNATURA ---------------------------------------------
+PROMPT --- PASO 2a · cambiar el nombre de AS01 en ASIGNATURA y COMMIT
 UPDATE ASIGNATURA SET NOMBRE = NOMBRE || ' (T)' WHERE COD_ASIGNATURA = 'AS01';
 COMMIT;
-
-SELECT * FROM MV_ASIG_RENDIMIENTO WHERE COD_ASIGNATURA = 'AS01';
-SELECT * FROM (
-    SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL) n, SUM(E.NOTA_FINAL) sn, ROUND(AVG(E.NOTA_FINAL), 2) m
-    FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
-    GROUP BY S.COD_ASIGNATURA, S.NOMBRE) WHERE COD_ASIGNATURA = 'AS01';
+PROMPT Esperado: CONSULTA con «Asignatura 1 (T)», VM con «Asignatura 1»; 2 diferencias
+SELECT 'CONSULTA' origen, S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL) n,
+       SUM(E.NOTA_FINAL) suma, ROUND(AVG(E.NOTA_FINAL), 2) media
+FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+WHERE S.COD_ASIGNATURA = 'AS01'
+GROUP BY S.COD_ASIGNATURA, S.NOMBRE
+UNION ALL
+SELECT 'VM', COD_ASIGNATURA, NOMBRE, NUM_EVALUACIONES, SUMA_NOTAS, NOTA_MEDIA
+FROM MV_ASIG_RENDIMIENTO WHERE COD_ASIGNATURA = 'AS01';
+SELECT COUNT(*) diferencias FROM (
+    (SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
+     FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+     GROUP BY S.COD_ASIGNATURA, S.NOMBRE
+     MINUS SELECT * FROM MV_ASIG_RENDIMIENTO)
+    UNION ALL
+    (SELECT * FROM MV_ASIG_RENDIMIENTO
+     MINUS
+     SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
+     FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+     GROUP BY S.COD_ASIGNATURA, S.NOMBRE));
+SELECT mview_name, staleness, compile_state,
+       TO_CHAR(last_refresh_date, 'DD/MM/YYYY HH24:MI:SS') ultimo_refresco
+FROM USER_MVIEWS WHERE mview_name = 'MV_ASIG_RENDIMIENTO';
 
 PROMPT --- PASO 3a · refresco completo
 EXEC DBMS_MVIEW.REFRESH('MV_ASIG_RENDIMIENTO', 'C');
-
-SELECT * FROM MV_ASIG_RENDIMIENTO WHERE COD_ASIGNATURA = 'AS01';
-
-PROMPT --- PASO 4a · restaurar ASIGNATURA y COMMIT
-UPDATE ASIGNATURA SET NOMBRE = REPLACE(NOMBRE, ' (T)', '') WHERE COD_ASIGNATURA = 'AS01';
-COMMIT;
-EXEC DBMS_MVIEW.REFRESH('MV_ASIG_RENDIMIENTO', 'C');
-
-PROMPT --- PASO 2b · cambio en EVALUA (la otra tabla del JOIN) y COMMIT
-UPDATE EVALUA SET NOTA_FINAL = NOTA_FINAL + 1
-WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
-COMMIT;
-
-SELECT * FROM MV_ASIG_RENDIMIENTO WHERE COD_ASIGNATURA = 'AS01';
-SELECT * FROM (
-    SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL) n, SUM(E.NOTA_FINAL) sn, ROUND(AVG(E.NOTA_FINAL), 2) m
-    FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
-    GROUP BY S.COD_ASIGNATURA, S.NOMBRE) WHERE COD_ASIGNATURA = 'AS01';
-
-PROMPT --- PASO 3b · refresco completo
-EXEC DBMS_MVIEW.REFRESH('MV_ASIG_RENDIMIENTO', 'C');
-
-SELECT * FROM MV_ASIG_RENDIMIENTO WHERE COD_ASIGNATURA = 'AS01';
-
-PROMPT --- PASO 4b · restaurar EVALUA y COMMIT
-UPDATE EVALUA SET NOTA_FINAL = NOTA_FINAL - 1
-WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
-COMMIT;
-
-PROMPT --- PASO 5 · refresco final: la VM coincide con la consulta de definición
-EXEC DBMS_MVIEW.REFRESH('MV_ASIG_RENDIMIENTO', 'C');
-
+PROMPT Esperado: VM con «Asignatura 1 (T)»; 0 diferencias
+SELECT 'VM' origen, COD_ASIGNATURA, NOMBRE, NUM_EVALUACIONES, SUMA_NOTAS, NOTA_MEDIA
+FROM MV_ASIG_RENDIMIENTO WHERE COD_ASIGNATURA = 'AS01';
 SELECT COUNT(*) diferencias FROM (
-    (SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL) n, SUM(E.NOTA_FINAL) sn, ROUND(AVG(E.NOTA_FINAL), 2) m
+    (SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
      FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
      GROUP BY S.COD_ASIGNATURA, S.NOMBRE
-     MINUS
-     SELECT * FROM MV_ASIG_RENDIMIENTO)
+     MINUS SELECT * FROM MV_ASIG_RENDIMIENTO)
     UNION ALL
     (SELECT * FROM MV_ASIG_RENDIMIENTO
      MINUS
      SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
      FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
-     GROUP BY S.COD_ASIGNATURA, S.NOMBRE)
-);
+     GROUP BY S.COD_ASIGNATURA, S.NOMBRE));
+SELECT mview_name, staleness, compile_state,
+       TO_CHAR(last_refresh_date, 'DD/MM/YYYY HH24:MI:SS') ultimo_refresco
+FROM USER_MVIEWS WHERE mview_name = 'MV_ASIG_RENDIMIENTO';
 
-SELECT mview_name, staleness, last_refresh_date FROM USER_MVIEWS
-WHERE mview_name = 'MV_ASIG_RENDIMIENTO';
+PROMPT --- PASO 4a · restaurar el nombre (operación inversa) y COMMIT
+UPDATE ASIGNATURA SET NOMBRE = 'Asignatura 1' WHERE COD_ASIGNATURA = 'AS01';
+COMMIT;
+PROMPT Esperado: CONSULTA con «Asignatura 1», VM todavía con «Asignatura 1 (T)»; 2 diferencias
+SELECT 'CONSULTA' origen, S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL) n,
+       SUM(E.NOTA_FINAL) suma, ROUND(AVG(E.NOTA_FINAL), 2) media
+FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+WHERE S.COD_ASIGNATURA = 'AS01'
+GROUP BY S.COD_ASIGNATURA, S.NOMBRE
+UNION ALL
+SELECT 'VM', COD_ASIGNATURA, NOMBRE, NUM_EVALUACIONES, SUMA_NOTAS, NOTA_MEDIA
+FROM MV_ASIG_RENDIMIENTO WHERE COD_ASIGNATURA = 'AS01';
+SELECT COUNT(*) diferencias FROM (
+    (SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
+     FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+     GROUP BY S.COD_ASIGNATURA, S.NOMBRE
+     MINUS SELECT * FROM MV_ASIG_RENDIMIENTO)
+    UNION ALL
+    (SELECT * FROM MV_ASIG_RENDIMIENTO
+     MINUS
+     SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
+     FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+     GROUP BY S.COD_ASIGNATURA, S.NOMBRE));
 
-PROMPT --- estado final: refresco común y comprobación en USER_MVIEWS
--- En esta versión de Oracle, cualquier DML sobre la tabla maestra deja la VM
--- ON DEMAND en NEEDS_COMPILE hasta el siguiente refresco completo.
+PROMPT --- PASO 5a · refresco
+EXEC DBMS_MVIEW.REFRESH('MV_ASIG_RENDIMIENTO', 'C');
+PROMPT Esperado: 0 diferencias (VM de nuevo igual a la situación inicial)
+SELECT COUNT(*) diferencias FROM (
+    (SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
+     FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+     GROUP BY S.COD_ASIGNATURA, S.NOMBRE
+     MINUS SELECT * FROM MV_ASIG_RENDIMIENTO)
+    UNION ALL
+    (SELECT * FROM MV_ASIG_RENDIMIENTO
+     MINUS
+     SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
+     FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+     GROUP BY S.COD_ASIGNATURA, S.NOMBRE));
+
+-- ---- Cambio b: tabla EVALUA ---------------------------------------------------
+PROMPT --- PASO 2b · subir 1 punto una nota de AS01 en EVALUA y COMMIT
+UPDATE EVALUA SET NOTA_FINAL = NOTA_FINAL + 1
+WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
+COMMIT;
+PROMPT Esperado: CONSULTA con suma 14737,66 y VM con 14736,66 (la media redondeada sigue en 4,91); 2 diferencias
+SELECT 'CONSULTA' origen, S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL) n,
+       SUM(E.NOTA_FINAL) suma, ROUND(AVG(E.NOTA_FINAL), 2) media
+FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+WHERE S.COD_ASIGNATURA = 'AS01'
+GROUP BY S.COD_ASIGNATURA, S.NOMBRE
+UNION ALL
+SELECT 'VM', COD_ASIGNATURA, NOMBRE, NUM_EVALUACIONES, SUMA_NOTAS, NOTA_MEDIA
+FROM MV_ASIG_RENDIMIENTO WHERE COD_ASIGNATURA = 'AS01';
+SELECT COUNT(*) diferencias FROM (
+    (SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
+     FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+     GROUP BY S.COD_ASIGNATURA, S.NOMBRE
+     MINUS SELECT * FROM MV_ASIG_RENDIMIENTO)
+    UNION ALL
+    (SELECT * FROM MV_ASIG_RENDIMIENTO
+     MINUS
+     SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
+     FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+     GROUP BY S.COD_ASIGNATURA, S.NOMBRE));
+SELECT mview_name, staleness, compile_state,
+       TO_CHAR(last_refresh_date, 'DD/MM/YYYY HH24:MI:SS') ultimo_refresco
+FROM USER_MVIEWS WHERE mview_name = 'MV_ASIG_RENDIMIENTO';
+
+PROMPT --- PASO 3b · refresco completo
+EXEC DBMS_MVIEW.REFRESH('MV_ASIG_RENDIMIENTO', 'C');
+PROMPT Esperado: VM con suma 14737,66; 0 diferencias
+SELECT 'VM' origen, COD_ASIGNATURA, NOMBRE, NUM_EVALUACIONES, SUMA_NOTAS, NOTA_MEDIA
+FROM MV_ASIG_RENDIMIENTO WHERE COD_ASIGNATURA = 'AS01';
+SELECT COUNT(*) diferencias FROM (
+    (SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
+     FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+     GROUP BY S.COD_ASIGNATURA, S.NOMBRE
+     MINUS SELECT * FROM MV_ASIG_RENDIMIENTO)
+    UNION ALL
+    (SELECT * FROM MV_ASIG_RENDIMIENTO
+     MINUS
+     SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
+     FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+     GROUP BY S.COD_ASIGNATURA, S.NOMBRE));
+SELECT mview_name, staleness, compile_state,
+       TO_CHAR(last_refresh_date, 'DD/MM/YYYY HH24:MI:SS') ultimo_refresco
+FROM USER_MVIEWS WHERE mview_name = 'MV_ASIG_RENDIMIENTO';
+
+PROMPT --- PASO 4b · restaurar la nota (operación inversa) y COMMIT
+UPDATE EVALUA SET NOTA_FINAL = NOTA_FINAL - 1
+WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
+COMMIT;
+PROMPT Esperado: CONSULTA con suma 14736,66 y VM todavía con 14737,66; 2 diferencias
+SELECT 'CONSULTA' origen, S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL) n,
+       SUM(E.NOTA_FINAL) suma, ROUND(AVG(E.NOTA_FINAL), 2) media
+FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+WHERE S.COD_ASIGNATURA = 'AS01'
+GROUP BY S.COD_ASIGNATURA, S.NOMBRE
+UNION ALL
+SELECT 'VM', COD_ASIGNATURA, NOMBRE, NUM_EVALUACIONES, SUMA_NOTAS, NOTA_MEDIA
+FROM MV_ASIG_RENDIMIENTO WHERE COD_ASIGNATURA = 'AS01';
+SELECT COUNT(*) diferencias FROM (
+    (SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
+     FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+     GROUP BY S.COD_ASIGNATURA, S.NOMBRE
+     MINUS SELECT * FROM MV_ASIG_RENDIMIENTO)
+    UNION ALL
+    (SELECT * FROM MV_ASIG_RENDIMIENTO
+     MINUS
+     SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
+     FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+     GROUP BY S.COD_ASIGNATURA, S.NOMBRE));
+
+PROMPT --- PASO 5b · refresco final
+EXEC DBMS_MVIEW.REFRESH('MV_ASIG_RENDIMIENTO', 'C');
+PROMPT Esperado: 0 diferencias en ningún sentido
+SELECT 'CONSULTA - VM' caso, COUNT(*) diferencias FROM (
+    SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
+    FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+    GROUP BY S.COD_ASIGNATURA, S.NOMBRE
+    MINUS SELECT * FROM MV_ASIG_RENDIMIENTO)
+UNION ALL
+SELECT 'VM - CONSULTA', COUNT(*) FROM (
+    SELECT * FROM MV_ASIG_RENDIMIENTO
+    MINUS
+    SELECT S.COD_ASIGNATURA, S.NOMBRE, COUNT(E.NOTA_FINAL), SUM(E.NOTA_FINAL), ROUND(AVG(E.NOTA_FINAL), 2)
+    FROM EVALUA E JOIN ASIGNATURA S ON S.COD_ASIGNATURA = E.COD_ASIGNATURA
+    GROUP BY S.COD_ASIGNATURA, S.NOMBRE);
+SELECT mview_name, staleness, compile_state,
+       TO_CHAR(last_refresh_date, 'DD/MM/YYYY HH24:MI:SS') ultimo_refresco
+FROM USER_MVIEWS WHERE mview_name = 'MV_ASIG_RENDIMIENTO';
+
+-- ---- Estado final de las dos VM ------------------------------------------------
+-- Los cambios 2b/4b sobre EVALUA también afectan a MV_EVALUA_GRUPO_ASIG, que se
+-- refrescó por última vez antes de ellos: se refrescan ambas para terminar
+-- con las dos VM al día.
+PROMPT --- estado final: refresco de las dos VM y comprobación en USER_MVIEWS
 EXEC DBMS_MVIEW.REFRESH('MV_EVALUA_GRUPO_ASIG', 'C');
 EXEC DBMS_MVIEW.REFRESH('MV_ASIG_RENDIMIENTO', 'C');
-
-SELECT mview_name, build_mode, refresh_mode, refresh_method,
-       rewrite_enabled, compile_state, staleness
+PROMPT Esperado: las dos VM con BUILD IMMEDIATE, DEMAND, COMPLETE, REWRITE N, VALID y FRESH
+SELECT mview_name, build_mode, refresh_mode, refresh_method, rewrite_enabled,
+       compile_state, staleness,
+       TO_CHAR(last_refresh_date, 'DD/MM/YYYY HH24:MI:SS') ultimo_refresco
 FROM USER_MVIEWS
 WHERE mview_name IN ('MV_EVALUA_GRUPO_ASIG', 'MV_ASIG_RENDIMIENTO')
 ORDER BY mview_name;
+
 -- ============================================================================
--- 5. CIERRE · comprobaciones finales, distribución y huella de los datos
+-- 5. CIERRE · objetos válidos, datos restaurados, espacio, distribución y huella
 -- ============================================================================
 PROMPT
 PROMPT ==================== 5. CIERRE ====================
 
-PROMPT --- objetos inválidos del esquema (debe dar 0)
+PROMPT --- objetos inválidos del esquema
+PROMPT Esperado: 0
 SELECT COUNT(*) invalidos FROM USER_OBJECTS WHERE STATUS <> 'VALID';
 
-PROMPT --- objetos P3 creados
-SELECT object_name, object_type FROM USER_OBJECTS
+PROMPT --- objetos de la P3 creados
+PROMPT Esperado: 1 clúster, 5 índices, 2 VM (con su tabla contenedora), 2 tablas copia y 1 vista
+SELECT object_name, object_type, status FROM USER_OBJECTS
 WHERE object_name IN ('MV_EVALUA_GRUPO_ASIG', 'MV_ASIG_RENDIMIENTO',
                       'V_EVALUA_GRUPO_ASIG', 'CLU_MATRICULA_EVALUA',
                       'MATRICULA_CLU', 'EVALUA_CLU', 'IDX_CLU_MATRICULA_EVALUA',
@@ -1527,7 +1922,29 @@ WHERE object_name IN ('MV_EVALUA_GRUPO_ASIG', 'MV_ASIG_RENDIMIENTO',
                       'IDX_ALUMNO_APE_UP', 'IDX_EVALUA_GRUPO_NOTA')
 ORDER BY object_type, object_name;
 
+PROMPT --- datos restaurados: nota de control usada en las pruebas
+PROMPT Esperado: 0,21 en EVALUA y en EVALUA_CLU; nombre «Asignatura 1»
+SELECT 'EVALUA' tabla, NOTA_FINAL FROM EVALUA
+WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01'
+UNION ALL
+SELECT 'EVALUA_CLU', NOTA_FINAL FROM EVALUA_CLU
+WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
+SELECT NOMBRE FROM ASIGNATURA WHERE COD_ASIGNATURA = 'AS01';
+
+PROMPT --- espacio de las estructuras de la P3 y de las tablas base
+SELECT segment_name, segment_type, blocks, ROUND(bytes / 1024) kib
+FROM USER_SEGMENTS
+WHERE segment_name IN ('EVALUA', 'MATRICULA', 'ALUMNO', 'ASIGNATURA',
+                       'PK_EVALUA', 'PK_MATRICULA',
+                       'IDX_EVALUA_PROFESOR', 'IDX_EVALUA_ASIG_NOTA',
+                       'IDX_ALUMNO_APE_UP', 'IDX_EVALUA_GRUPO_NOTA',
+                       'CLU_MATRICULA_EVALUA', 'IDX_CLU_MATRICULA_EVALUA',
+                       'PK_MATRICULA_CLU', 'UQ_MATRICULA_CLU_ALUMNO_CURSO', 'PK_EVALUA_CLU',
+                       'MV_EVALUA_GRUPO_ASIG', 'MV_ASIG_RENDIMIENTO')
+ORDER BY segment_type, segment_name;
+
 PROMPT --- distribución · coincidencias y porcentaje de los filtros sobre EVALUA
+PROMPT Esperado: 2 (0,01 %), 1500 (5 %), 31 (0,1 %), 310 (1,03 %), 250 (0,83 %)
 SELECT filtro, coincidencias,
        ROUND(100 * coincidencias / (SELECT COUNT(*) FROM EVALUA), 2) pct
 FROM (
@@ -1548,6 +1965,7 @@ FROM (
 );
 
 PROMPT --- distribución · coincidencias y porcentaje de los filtros sobre ALUMNO
+PROMPT Esperado: 15 (1 %), 15 (1 %), 300 (19,96 %), 150 (9,98 %)
 SELECT filtro, coincidencias,
        ROUND(100 * coincidencias / (SELECT COUNT(*) FROM ALUMNO), 2) pct
 FROM (
@@ -1565,11 +1983,13 @@ FROM (
 );
 
 PROMPT --- distribución · convocatorias
+PROMPT Esperado: ORDINARIA 28503 (95 %), EXTRAORDINARIA 1500 (5 %)
 SELECT CONVOCATORIA, COUNT(*) filas,
        ROUND(100 * COUNT(*) / (SELECT COUNT(*) FROM EVALUA), 2) pct
 FROM EVALUA GROUP BY CONVOCATORIA ORDER BY 2 DESC;
 
 PROMPT --- distribución · notas
+PROMPT Esperado: 30003 filas, media 4,93, mínima 0, máxima 10
 SELECT COUNT(*) filas, ROUND(AVG(NOTA_FINAL), 2) media,
        MIN(NOTA_FINAL) minima, MAX(NOTA_FINAL) maxima
 FROM EVALUA;
@@ -1577,6 +1997,8 @@ FROM EVALUA;
 PROMPT --- repetición · huella de las tablas principales
 -- Dos ejecuciones consecutivas del script deben imprimir exactamente estas
 -- mismas filas (mismos recuentos y mismas huellas).
+PROMPT Esperado: ALUMNO 1503 / 3245573405833, MATRICULA 3004 / 6436819368465,
+PROMPT           IMPARTE 1204 / 2637199016731, EVALUA 30003 / 64328184974206
 SELECT 'ALUMNO' tabla, COUNT(*) filas,
        TO_CHAR(SUM(ORA_HASH(DNI || '|' || APELLIDOS || '|' || LOCALIDAD)), 'FM999999999999999999') huella
 FROM ALUMNO
@@ -1595,6 +2017,7 @@ SELECT 'EVALUA', COUNT(*),
 FROM EVALUA;
 
 PROMPT --- agregados de control de las vistas materializadas
+PROMPT Esperado: 1202 / 30003 / 5929,22 y 12 / 30003 / 62,41
 SELECT COUNT(*) grupos_asig, SUM(NUM_EVALUACIONES) evaluaciones,
        ROUND(SUM(NOTA_MEDIA), 2) suma_medias
 FROM MV_EVALUA_GRUPO_ASIG;

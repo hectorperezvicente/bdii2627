@@ -1,12 +1,74 @@
 
 ==================== 0. PREPARACIÓN ====================
+--- entorno: usuario y contenedor
+Esperado: ALUMNO en BDII
+
+USUARIO
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+CONTENEDOR
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ALUMNO
+BDII
+
+--- privilegios necesarios
+Esperado: CREATE CLUSTER, CREATE MATERIALIZED VIEW, CREATE TABLE y CREATE VIEW
+
+PRIVILEGE
+----------------------------------------
+CREATE CLUSTER
+CREATE MATERIALIZED VIEW
+CREATE TABLE
+CREATE VIEW
+--- tablespace por defecto y cuota (MAX_BYTES = -1 significa ilimitada)
+
+DEFAULT_TABLESPACE
+------------------------------
+ALUMNO_DATA
+
+TABLESPACE_NAME                     BYTES  MAX_BYTES
+------------------------------ ---------- ----------
+ALUMNO_DATA                      19464192         -1
+TS_IES_DATOS                            0   67108864
+TS_IES_EVALUA                           0  134217728
+TS_IES_HIST                             0  100663296
+TS_IES_IDX                              0  134217728
 
 ==================== 1. DATOS ====================
-Estadísticas actualizadas para el esquema ALUMNO
+Estadísticas actualizadas para las tablas de la práctica
+--- volumen: filas de las tablas utilizadas
+Esperado: ALUMNO 1503, TUTOR_LEGAL 1502, TELEFONO_ALUMNO 1804, TUTELA 1503, GRUPO 123,
+MATRICULA 3004, ASIGNATURA 13, EMPLEADO 25, PROFESOR 23, IMPARTE 1204, EVALUA 30003
+
+TABLA                FILAS
+--------------- ----------
+ALUMNO                1503
+TUTOR_LEGAL           1502
+TELEFONO_ALUMNO       1804
+TUTELA                1503
+GRUPO                  123
+MATRICULA             3004
+ASIGNATURA              13
+EMPLEADO                25
+PROFESOR                23
+IMPARTE               1204
+EVALUA               30003
+--- espacio de las tablas base antes de crear estructuras
+
+SEGMENT_NAME                                                                                                                     SEGMENT_TYPE           BLOCKS        KIB
+-------------------------------------------------------------------------------------------------------------------------------- ------------------ ---------- ----------
+ALUMNO                                                                                                                           TABLE                      24        192
+ASIGNATURA                                                                                                                       TABLE                       8         64
+EVALUA                                                                                                                           TABLE                     256       2048
+MATRICULA                                                                                                                        TABLE                      16        128
 
 ==================== 2. ÍNDICES ====================
 
 ---------- F-IND-01 · índice simple sobre EVALUA(NSS_PROFESOR) ---------
+--- índices disponibles en EVALUA antes de crear el índice de esta ficha
+
+INDEX_NAME                                                                                                                       UNIQUENES
+-------------------------------------------------------------------------------------------------------------------------------- ---------
+PK_EVALUA                                                                                                                        UNIQUE
 --- ANTES · POCAS filas (profesor semilla: 2 evaluaciones)
 
 PLAN_TABLE_OUTPUT
@@ -14,20 +76,21 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 2426666832
 
 ----------------------------------------------------------------------------
-| Id  | Operation	  | Name   | Rows  | Bytes | Cost (%CPU)| Time	   |
+| Id  | Operation         | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
 ----------------------------------------------------------------------------
-|   0 | SELECT STATEMENT  |	   |  1364 | 62744 |	68   (0)| 00:00:01 |
-|*  1 |  TABLE ACCESS FULL| EVALUA |  1364 | 62744 |	68   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT  |        |  1364 | 62744 |    68   (0)| 00:00:01 |
+|*  1 |  TABLE ACCESS FULL| EVALUA |  1364 | 62744 |    68   (0)| 00:00:01 |
 ----------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    1 - filter("NSS_PROFESOR"='111111111111')
+Esperado: 2 filas, suma 12,7
 
      FILAS SUMA_NOTAS
 ---------- ----------
-	 2	 12.7
+         2       12.7
 --- ANTES · MUCHAS filas (profesor con docencia masiva: 1500)
 
 PLAN_TABLE_OUTPUT
@@ -35,33 +98,39 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 2426666832
 
 ----------------------------------------------------------------------------
-| Id  | Operation	  | Name   | Rows  | Bytes | Cost (%CPU)| Time	   |
+| Id  | Operation         | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
 ----------------------------------------------------------------------------
-|   0 | SELECT STATEMENT  |	   |  1364 | 62744 |	68   (0)| 00:00:01 |
-|*  1 |  TABLE ACCESS FULL| EVALUA |  1364 | 62744 |	68   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT  |        |  1364 | 62744 |    68   (0)| 00:00:01 |
+|*  1 |  TABLE ACCESS FULL| EVALUA |  1364 | 62744 |    68   (0)| 00:00:01 |
 ----------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    1 - filter("NSS_PROFESOR"='900000000001')
+Esperado: 1500 filas, suma 7355,96
 
      FILAS SUMA_NOTAS
 ---------- ----------
       1500    7355.96
 --- creación del índice
 
-INDEX_NAME															 INDEX_TYPE		     UNIQUENES STATUS
+INDEX_NAME                                                                                                                       INDEX_TYPE                  UNIQUENES STATUS
 -------------------------------------------------------------------------------------------------------------------------------- --------------------------- --------- --------
-IDX_EVALUA_PROFESOR														 NORMAL 		     NONUNIQUE VALID
+IDX_EVALUA_PROFESOR                                                                                                              NORMAL                      NONUNIQUE VALID
 
-INDEX_NAME															 COLUMN_POSITION
+INDEX_NAME                                                                                                                       COLUMN_POSITION
 -------------------------------------------------------------------------------------------------------------------------------- ---------------
 COLUMN_NAME
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-IDX_EVALUA_PROFESOR															       1
+IDX_EVALUA_PROFESOR                                                                                                                            1
 NSS_PROFESOR
 
+--- estructura y espacio del índice
+
+INDEX_NAME                                                                                                                           BLEVEL LEAF_BLOCKS DISTINCT_KEYS CLUSTERING_FACTOR     BLOCKS        KIB
+-------------------------------------------------------------------------------------------------------------------------------- ---------- ----------- ------------- ----------------- ---------- ----------
+IDX_EVALUA_PROFESOR                                                                                                                       1         101            22              4241        112        896
 --- DESPUÉS · POCAS filas
 
 PLAN_TABLE_OUTPUT
@@ -69,21 +138,22 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 1366225398
 
 -----------------------------------------------------------------------------------------------------------
-| Id  | Operation			    | Name		  | Rows  | Bytes | Cost (%CPU)| Time	  |
+| Id  | Operation                           | Name                | Rows  | Bytes | Cost (%CPU)| Time     |
 -----------------------------------------------------------------------------------------------------------
-|   0 | SELECT STATEMENT		    |			  |	2 |    92 |	2   (0)| 00:00:01 |
-|   1 |  TABLE ACCESS BY INDEX ROWID BATCHED| EVALUA		  |	2 |    92 |	2   (0)| 00:00:01 |
-|*  2 |   INDEX RANGE SCAN		    | IDX_EVALUA_PROFESOR |	2 |	  |	1   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT                    |                     |     2 |    92 |     2   (0)| 00:00:01 |
+|   1 |  TABLE ACCESS BY INDEX ROWID BATCHED| EVALUA              |     2 |    92 |     2   (0)| 00:00:01 |
+|*  2 |   INDEX RANGE SCAN                  | IDX_EVALUA_PROFESOR |     2 |       |     1   (0)| 00:00:01 |
 -----------------------------------------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    2 - access("NSS_PROFESOR"='111111111111')
+Esperado: 2 filas, suma 12,7
 
      FILAS SUMA_NOTAS
 ---------- ----------
-	 2	 12.7
+         2       12.7
 --- DESPUÉS · MUCHAS filas
 
 PLAN_TABLE_OUTPUT
@@ -91,22 +161,29 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 2426666832
 
 ----------------------------------------------------------------------------
-| Id  | Operation	  | Name   | Rows  | Bytes | Cost (%CPU)| Time	   |
+| Id  | Operation         | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
 ----------------------------------------------------------------------------
-|   0 | SELECT STATEMENT  |	   |  1500 | 69000 |	68   (0)| 00:00:01 |
-|*  1 |  TABLE ACCESS FULL| EVALUA |  1500 | 69000 |	68   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT  |        |  1500 | 69000 |    68   (0)| 00:00:01 |
+|*  1 |  TABLE ACCESS FULL| EVALUA |  1500 | 69000 |    68   (0)| 00:00:01 |
 ----------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    1 - filter("NSS_PROFESOR"='900000000001')
+Esperado: 1500 filas, suma 7355,96
 
      FILAS SUMA_NOTAS
 ---------- ----------
       1500    7355.96
 
 ---------- F-IND-02 · índice compuesto EVALUA(COD_ASIGNATURA, NOTA_FINAL) ---------
+--- índices disponibles en EVALUA antes de crear el índice de esta ficha
+
+INDEX_NAME                                                                                                                       UNIQUENES
+-------------------------------------------------------------------------------------------------------------------------------- ---------
+IDX_EVALUA_PROFESOR                                                                                                              NONUNIQUE
+PK_EVALUA                                                                                                                        UNIQUE
 --- ANTES · igualdad + rango (usa la primera columna)
 
 PLAN_TABLE_OUTPUT
@@ -114,20 +191,21 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 2426666832
 
 ----------------------------------------------------------------------------
-| Id  | Operation	  | Name   | Rows  | Bytes | Cost (%CPU)| Time	   |
+| Id  | Operation         | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
 ----------------------------------------------------------------------------
-|   0 | SELECT STATEMENT  |	   |	28 |  1008 |	68   (0)| 00:00:01 |
-|*  1 |  TABLE ACCESS FULL| EVALUA |	28 |  1008 |	68   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT  |        |    28 |  1008 |    68   (0)| 00:00:01 |
+|*  1 |  TABLE ACCESS FULL| EVALUA |    28 |  1008 |    68   (0)| 00:00:01 |
 ----------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    1 - filter("NOTA_FINAL">=9.9 AND "COD_ASIGNATURA"='AS01')
+Esperado: 31 filas, suma 308,49
 
      FILAS SUMA_NOTAS
 ---------- ----------
-	31     308.49
+        31     308.49
 --- ANTES · variante SIN la primera columna (control)
 
 PLAN_TABLE_OUTPUT
@@ -135,36 +213,42 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 2426666832
 
 ----------------------------------------------------------------------------
-| Id  | Operation	  | Name   | Rows  | Bytes | Cost (%CPU)| Time	   |
+| Id  | Operation         | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
 ----------------------------------------------------------------------------
-|   0 | SELECT STATEMENT  |	   |   330 | 10230 |	68   (0)| 00:00:01 |
-|*  1 |  TABLE ACCESS FULL| EVALUA |   330 | 10230 |	68   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT  |        |   330 | 10230 |    68   (0)| 00:00:01 |
+|*  1 |  TABLE ACCESS FULL| EVALUA |   330 | 10230 |    68   (0)| 00:00:01 |
 ----------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    1 - filter("NOTA_FINAL">=9.9)
+Esperado: 310 filas, suma 3082,5
 
      FILAS SUMA_NOTAS
 ---------- ----------
        310     3082.5
 --- creación del índice
 
-INDEX_NAME															 INDEX_TYPE		     UNIQUENES STATUS
+INDEX_NAME                                                                                                                       INDEX_TYPE                  UNIQUENES STATUS
 -------------------------------------------------------------------------------------------------------------------------------- --------------------------- --------- --------
-IDX_EVALUA_ASIG_NOTA														 NORMAL 		     NONUNIQUE VALID
+IDX_EVALUA_ASIG_NOTA                                                                                                             NORMAL                      NONUNIQUE VALID
 
-INDEX_NAME															 COLUMN_POSITION
+INDEX_NAME                                                                                                                       COLUMN_POSITION
 -------------------------------------------------------------------------------------------------------------------------------- ---------------
 COLUMN_NAME
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-IDX_EVALUA_ASIG_NOTA															       1
+IDX_EVALUA_ASIG_NOTA                                                                                                                           1
 COD_ASIGNATURA
 
-IDX_EVALUA_ASIG_NOTA															       2
+IDX_EVALUA_ASIG_NOTA                                                                                                                           2
 NOTA_FINAL
 
+--- estructura y espacio del índice
+
+INDEX_NAME                                                                                                                           BLEVEL LEAF_BLOCKS DISTINCT_KEYS CLUSTERING_FACTOR     BLOCKS        KIB
+-------------------------------------------------------------------------------------------------------------------------------- ---------- ----------- ------------- ----------------- ---------- ----------
+IDX_EVALUA_ASIG_NOTA                                                                                                                      1          84          4163             30001         96        768
 --- DESPUÉS · igualdad + rango (usa la primera columna)
 
 PLAN_TABLE_OUTPUT
@@ -172,21 +256,22 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 1185142368
 
 ------------------------------------------------------------------------------------------------------------
-| Id  | Operation			    | Name		   | Rows  | Bytes | Cost (%CPU)| Time	   |
+| Id  | Operation                           | Name                 | Rows  | Bytes | Cost (%CPU)| Time     |
 ------------------------------------------------------------------------------------------------------------
-|   0 | SELECT STATEMENT		    |			   |	33 |  1188 |	35   (0)| 00:00:01 |
-|   1 |  TABLE ACCESS BY INDEX ROWID BATCHED| EVALUA		   |	33 |  1188 |	35   (0)| 00:00:01 |
-|*  2 |   INDEX RANGE SCAN		    | IDX_EVALUA_ASIG_NOTA |	33 |	   |	 2   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT                    |                      |    33 |  1188 |    35   (0)| 00:00:01 |
+|   1 |  TABLE ACCESS BY INDEX ROWID BATCHED| EVALUA               |    33 |  1188 |    35   (0)| 00:00:01 |
+|*  2 |   INDEX RANGE SCAN                  | IDX_EVALUA_ASIG_NOTA |    33 |       |     2   (0)| 00:00:01 |
 ------------------------------------------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    2 - access("COD_ASIGNATURA"='AS01' AND "NOTA_FINAL">=9.9)
+Esperado: 31 filas, suma 308,49
 
      FILAS SUMA_NOTAS
 ---------- ----------
-	31     308.49
+        31     308.49
 --- DESPUÉS · variante SIN la primera columna (control)
 
 PLAN_TABLE_OUTPUT
@@ -194,22 +279,28 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 2426666832
 
 ----------------------------------------------------------------------------
-| Id  | Operation	  | Name   | Rows  | Bytes | Cost (%CPU)| Time	   |
+| Id  | Operation         | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
 ----------------------------------------------------------------------------
-|   0 | SELECT STATEMENT  |	   |   330 | 10230 |	68   (0)| 00:00:01 |
-|*  1 |  TABLE ACCESS FULL| EVALUA |   330 | 10230 |	68   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT  |        |   330 | 10230 |    68   (0)| 00:00:01 |
+|*  1 |  TABLE ACCESS FULL| EVALUA |   330 | 10230 |    68   (0)| 00:00:01 |
 ----------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    1 - filter("NOTA_FINAL">=9.9)
+Esperado: 310 filas, suma 3082,5
 
      FILAS SUMA_NOTAS
 ---------- ----------
        310     3082.5
 
 ---------- F-IND-03 · índice sobre función ALUMNO(UPPER(APELLIDOS)) ---------
+--- índices disponibles en ALUMNO antes de crear el índice de esta ficha
+
+INDEX_NAME                                                                                                                       UNIQUENES
+-------------------------------------------------------------------------------------------------------------------------------- ---------
+PK_ALUMNO                                                                                                                        UNIQUE
 --- ANTES · consulta compatible con la expresión UPPER (apellido poco frecuente)
 
 PLAN_TABLE_OUTPUT
@@ -217,20 +308,21 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 3156837680
 
 ----------------------------------------------------------------------------
-| Id  | Operation	  | Name   | Rows  | Bytes | Cost (%CPU)| Time	   |
+| Id  | Operation         | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
 ----------------------------------------------------------------------------
-|   0 | SELECT STATEMENT  |	   |	15 |   375 |	 7   (0)| 00:00:01 |
-|*  1 |  TABLE ACCESS FULL| ALUMNO |	15 |   375 |	 7   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT  |        |    15 |   375 |     7   (0)| 00:00:01 |
+|*  1 |  TABLE ACCESS FULL| ALUMNO |    15 |   375 |     7   (0)| 00:00:01 |
 ----------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    1 - filter(UPPER("APELLIDOS")='VILARIÑO')
+Esperado: 15 filas, suma de longitudes 120
 
      FILAS SUMA_LONGITUDES
 ---------- ---------------
-	15	       120
+        15             120
 --- ANTES · consulta de control sobre la columna directa
 
 PLAN_TABLE_OUTPUT
@@ -238,20 +330,21 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 3156837680
 
 ----------------------------------------------------------------------------
-| Id  | Operation	  | Name   | Rows  | Bytes | Cost (%CPU)| Time	   |
+| Id  | Operation         | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
 ----------------------------------------------------------------------------
-|   0 | SELECT STATEMENT  |	   |   116 |  2900 |	 7   (0)| 00:00:01 |
-|*  1 |  TABLE ACCESS FULL| ALUMNO |   116 |  2900 |	 7   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT  |        |   116 |  2900 |     7   (0)| 00:00:01 |
+|*  1 |  TABLE ACCESS FULL| ALUMNO |   116 |  2900 |     7   (0)| 00:00:01 |
 ----------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    1 - filter("APELLIDOS"='Vilariño')
+Esperado: 15 filas, suma de longitudes 120
 
      FILAS SUMA_LONGITUDES
 ---------- ---------------
-	15	       120
+        15             120
 --- ANTES · consulta cubierta por el índice de función (solo la expresión)
 
 PLAN_TABLE_OUTPUT
@@ -259,29 +352,45 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 3156837680
 
 ----------------------------------------------------------------------------
-| Id  | Operation	  | Name   | Rows  | Bytes | Cost (%CPU)| Time	   |
+| Id  | Operation         | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
 ----------------------------------------------------------------------------
-|   0 | SELECT STATEMENT  |	   |	15 |   135 |	 7   (0)| 00:00:01 |
-|*  1 |  TABLE ACCESS FULL| ALUMNO |	15 |   135 |	 7   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT  |        |    15 |   135 |     7   (0)| 00:00:01 |
+|*  1 |  TABLE ACCESS FULL| ALUMNO |    15 |   135 |     7   (0)| 00:00:01 |
 ----------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    1 - filter(UPPER("APELLIDOS")='VILARIÑO')
+--- estadísticas de ALUMNO ANTES del índice (la expresión aún no tiene estadísticas)
+
+COLUMN_NAME                                                                                                                      HID NUM_DISTINCT  NUM_NULLS HISTOGRAM       ANALIZADA
+-------------------------------------------------------------------------------------------------------------------------------- --- ------------ ---------- --------------- -------------------
+APELLIDOS                                                                                                                        NO            13          0 NONE            09/12/2026 22:00:20
 --- creación del índice sobre la expresión
 
-INDEX_NAME															 INDEX_TYPE		     UNIQUENES STATUS
+INDEX_NAME                                                                                                                       INDEX_TYPE                  UNIQUENES STATUS
 -------------------------------------------------------------------------------------------------------------------------------- --------------------------- --------- --------
-IDX_ALUMNO_APE_UP														 FUNCTION-BASED NORMAL	     NONUNIQUE VALID
+IDX_ALUMNO_APE_UP                                                                                                                FUNCTION-BASED NORMAL       NONUNIQUE VALID
 
-INDEX_NAME															 COLUMN_POSITION
+INDEX_NAME                                                                                                                       COLUMN_POSITION
 -------------------------------------------------------------------------------------------------------------------------------- ---------------
 COLUMN_NAME
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-IDX_ALUMNO_APE_UP															       1
+IDX_ALUMNO_APE_UP                                                                                                                              1
 SYS_NC00011$
 
+--- estructura y espacio del índice
+
+INDEX_NAME                                                                                                                           BLEVEL LEAF_BLOCKS DISTINCT_KEYS CLUSTERING_FACTOR     BLOCKS        KIB
+-------------------------------------------------------------------------------------------------------------------------------- ---------- ----------- ------------- ----------------- ---------- ----------
+IDX_ALUMNO_APE_UP                                                                                                                         1           5            12               186         16        128
+--- estadísticas de ALUMNO DESPUÉS del índice (aparece la columna oculta de la expresión)
+
+COLUMN_NAME                                                                                                                      HID NUM_DISTINCT  NUM_NULLS HISTOGRAM       ANALIZADA
+-------------------------------------------------------------------------------------------------------------------------------- --- ------------ ---------- --------------- -------------------
+APELLIDOS                                                                                                                        NO            13          0 FREQUENCY       09/12/2026 22:00:22
+SYS_NC00011$                                                                                                                     YES           12          0 NONE            09/12/2026 22:00:22
 --- DESPUÉS · consulta compatible con la expresión UPPER (apellido poco frecuente)
 
 PLAN_TABLE_OUTPUT
@@ -289,20 +398,21 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 3156837680
 
 ----------------------------------------------------------------------------
-| Id  | Operation	  | Name   | Rows  | Bytes | Cost (%CPU)| Time	   |
+| Id  | Operation         | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
 ----------------------------------------------------------------------------
-|   0 | SELECT STATEMENT  |	   |   125 |  4250 |	 7   (0)| 00:00:01 |
-|*  1 |  TABLE ACCESS FULL| ALUMNO |   125 |  4250 |	 7   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT  |        |   125 |  4250 |     7   (0)| 00:00:01 |
+|*  1 |  TABLE ACCESS FULL| ALUMNO |   125 |  4250 |     7   (0)| 00:00:01 |
 ----------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    1 - filter(UPPER("APELLIDOS")='VILARIÑO')
+Esperado: 15 filas, suma de longitudes 120
 
      FILAS SUMA_LONGITUDES
 ---------- ---------------
-	15	       120
+        15             120
 --- DESPUÉS · consulta de control sobre la columna directa
 
 PLAN_TABLE_OUTPUT
@@ -310,20 +420,21 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 3156837680
 
 ----------------------------------------------------------------------------
-| Id  | Operation	  | Name   | Rows  | Bytes | Cost (%CPU)| Time	   |
+| Id  | Operation         | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
 ----------------------------------------------------------------------------
-|   0 | SELECT STATEMENT  |	   |	15 |   375 |	 7   (0)| 00:00:01 |
-|*  1 |  TABLE ACCESS FULL| ALUMNO |	15 |   375 |	 7   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT  |        |    15 |   375 |     7   (0)| 00:00:01 |
+|*  1 |  TABLE ACCESS FULL| ALUMNO |    15 |   375 |     7   (0)| 00:00:01 |
 ----------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    1 - filter("APELLIDOS"='Vilariño')
+Esperado: 15 filas, suma de longitudes 120
 
      FILAS SUMA_LONGITUDES
 ---------- ---------------
-	15	       120
+        15             120
 --- DESPUÉS · consulta cubierta por el índice de función (solo la expresión)
 
 PLAN_TABLE_OUTPUT
@@ -331,10 +442,10 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 2529921162
 
 --------------------------------------------------------------------------------------
-| Id  | Operation	 | Name 	     | Rows  | Bytes | Cost (%CPU)| Time     |
+| Id  | Operation        | Name              | Rows  | Bytes | Cost (%CPU)| Time     |
 --------------------------------------------------------------------------------------
-|   0 | SELECT STATEMENT |		     |	 125 |	1125 |	   1   (0)| 00:00:01 |
-|*  1 |  INDEX RANGE SCAN| IDX_ALUMNO_APE_UP |	 125 |	1125 |	   1   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT |                   |   125 |  1125 |     1   (0)| 00:00:01 |
+|*  1 |  INDEX RANGE SCAN| IDX_ALUMNO_APE_UP |   125 |  1125 |     1   (0)| 00:00:01 |
 --------------------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
@@ -342,16 +453,24 @@ Predicate Information (identified by operation id):
 
    1 - access(UPPER("APELLIDOS")='VILARIÑO')
 --- contraste adicional: la expresión y la columna no siempre coinciden
+Esperado: 300 con UPPER y 150 con la columna directa (hay apellidos escritos en minúscula)
 
 FILAS_UPPER
 -----------
-	300
+        300
 
 FILAS_DIRECTA
 -------------
-	  150
+          150
 
 ---------- F-IND-04 · índice de cobertura EVALUA(ID_GRUPO, NOTA_FINAL) ---------
+--- índices disponibles en EVALUA antes de crear el índice de esta ficha
+
+INDEX_NAME                                                                                                                       UNIQUENES
+-------------------------------------------------------------------------------------------------------------------------------- ---------
+IDX_EVALUA_ASIG_NOTA                                                                                                             NONUNIQUE
+IDX_EVALUA_PROFESOR                                                                                                              NONUNIQUE
+PK_EVALUA                                                                                                                        UNIQUE
 --- ANTES · consulta cubierta y ordenada por NOTA_FINAL
 
 PLAN_TABLE_OUTPUT
@@ -359,33 +478,34 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 714225611
 
 -----------------------------------------------------------------------------
-| Id  | Operation	   | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
+| Id  | Operation          | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
 -----------------------------------------------------------------------------
-|   0 | SELECT STATEMENT   |	    |	248 |  1984 |	 69   (2)| 00:00:01 |
-|   1 |  SORT ORDER BY	   |	    |	248 |  1984 |	 69   (2)| 00:00:01 |
-|*  2 |   TABLE ACCESS FULL| EVALUA |	248 |  1984 |	 68   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT   |        |   248 |  1984 |    69   (2)| 00:00:01 |
+|   1 |  SORT ORDER BY     |        |   248 |  1984 |    69   (2)| 00:00:01 |
+|*  2 |   TABLE ACCESS FULL| EVALUA |   248 |  1984 |    68   (0)| 00:00:01 |
 -----------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    2 - filter("ID_GRUPO"='G01')
+Esperado: 250 filas, suma 1218,42
 
      FILAS SUMA_NOTAS
 ---------- ----------
        250    1218.42
---- ANTES · misma consulta con orden no cubierto por el índice
+--- ANTES · variante con otra columna y otro orden (no la cubrirá el índice)
 
 PLAN_TABLE_OUTPUT
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Plan hash value: 714225611
 
 -----------------------------------------------------------------------------
-| Id  | Operation	   | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
+| Id  | Operation          | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
 -----------------------------------------------------------------------------
-|   0 | SELECT STATEMENT   |	    |	248 |  3224 |	 69   (2)| 00:00:01 |
-|   1 |  SORT ORDER BY	   |	    |	248 |  3224 |	 69   (2)| 00:00:01 |
-|*  2 |   TABLE ACCESS FULL| EVALUA |	248 |  3224 |	 68   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT   |        |   248 |  3224 |    69   (2)| 00:00:01 |
+|   1 |  SORT ORDER BY     |        |   248 |  3224 |    69   (2)| 00:00:01 |
+|*  2 |   TABLE ACCESS FULL| EVALUA |   248 |  3224 |    68   (0)| 00:00:01 |
 -----------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
@@ -394,20 +514,25 @@ Predicate Information (identified by operation id):
    2 - filter("ID_GRUPO"='G01')
 --- creación del índice
 
-INDEX_NAME															 INDEX_TYPE		     UNIQUENES STATUS
+INDEX_NAME                                                                                                                       INDEX_TYPE                  UNIQUENES STATUS
 -------------------------------------------------------------------------------------------------------------------------------- --------------------------- --------- --------
-IDX_EVALUA_GRUPO_NOTA														 NORMAL 		     NONUNIQUE VALID
+IDX_EVALUA_GRUPO_NOTA                                                                                                            NORMAL                      NONUNIQUE VALID
 
-INDEX_NAME															 COLUMN_POSITION
+INDEX_NAME                                                                                                                       COLUMN_POSITION
 -------------------------------------------------------------------------------------------------------------------------------- ---------------
 COLUMN_NAME
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-IDX_EVALUA_GRUPO_NOTA															       1
+IDX_EVALUA_GRUPO_NOTA                                                                                                                          1
 ID_GRUPO
 
-IDX_EVALUA_GRUPO_NOTA															       2
+IDX_EVALUA_GRUPO_NOTA                                                                                                                          2
 NOTA_FINAL
 
+--- estructura y espacio del índice
+
+INDEX_NAME                                                                                                                           BLEVEL LEAF_BLOCKS DISTINCT_KEYS CLUSTERING_FACTOR     BLOCKS        KIB
+-------------------------------------------------------------------------------------------------------------------------------- ---------- ----------- ------------- ----------------- ---------- ----------
+IDX_EVALUA_GRUPO_NOTA                                                                                                                     1          80         23583             29629         96        768
 --- DESPUÉS · consulta cubierta y ordenada por NOTA_FINAL
 
 PLAN_TABLE_OUTPUT
@@ -415,9 +540,9 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 891622226
 
 ------------------------------------------------------------------------------------------
-| Id  | Operation	 | Name 		 | Rows  | Bytes | Cost (%CPU)| Time	 |
+| Id  | Operation        | Name                  | Rows  | Bytes | Cost (%CPU)| Time     |
 ------------------------------------------------------------------------------------------
-|   0 | SELECT STATEMENT |			 |   250 |  2000 |     2   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT |                       |   250 |  2000 |     2   (0)| 00:00:01 |
 |*  1 |  INDEX RANGE SCAN| IDX_EVALUA_GRUPO_NOTA |   250 |  2000 |     2   (0)| 00:00:01 |
 ------------------------------------------------------------------------------------------
 
@@ -425,6 +550,7 @@ Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    1 - access("ID_GRUPO"='G01')
+Esperado: 250 filas, suma 1218,42
 
      FILAS SUMA_NOTAS
 ---------- ----------
@@ -436,11 +562,11 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 714225611
 
 -----------------------------------------------------------------------------
-| Id  | Operation	   | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
+| Id  | Operation          | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
 -----------------------------------------------------------------------------
-|   0 | SELECT STATEMENT   |	    |	250 |  3250 |	 69   (2)| 00:00:01 |
-|   1 |  SORT ORDER BY	   |	    |	250 |  3250 |	 69   (2)| 00:00:01 |
-|*  2 |   TABLE ACCESS FULL| EVALUA |	250 |  3250 |	 68   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT   |        |   250 |  3250 |    69   (2)| 00:00:01 |
+|   1 |  SORT ORDER BY     |        |   250 |  3250 |    69   (2)| 00:00:01 |
+|*  2 |   TABLE ACCESS FULL| EVALUA |   250 |  3250 |    68   (0)| 00:00:01 |
 -----------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
@@ -454,10 +580,10 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 3426536418
 
 -----------------------------------------------------------------------------------------------------
-| Id  | Operation		    | Name		    | Rows  | Bytes | Cost (%CPU)| Time     |
+| Id  | Operation                   | Name                  | Rows  | Bytes | Cost (%CPU)| Time     |
 -----------------------------------------------------------------------------------------------------
-|   0 | SELECT STATEMENT	    |			    |	250 |  2000 |	  2   (0)| 00:00:01 |
-|*  1 |  INDEX RANGE SCAN DESCENDING| IDX_EVALUA_GRUPO_NOTA |	250 |  2000 |	  2   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT            |                       |   250 |  2000 |     2   (0)| 00:00:01 |
+|*  1 |  INDEX RANGE SCAN DESCENDING| IDX_EVALUA_GRUPO_NOTA |   250 |  2000 |     2   (0)| 00:00:01 |
 -----------------------------------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
@@ -466,125 +592,194 @@ Predicate Information (identified by operation id):
    1 - access("ID_GRUPO"='G01')
 
 ==================== 3. CLÚSTER ====================
+--- estimación de bytes por clave del clúster (DNI_ALUMNO)
+
+TABLE_NAME                                                                                                                         NUM_ROWS AVG_ROW_LEN
+-------------------------------------------------------------------------------------------------------------------------------- ---------- -----------
+EVALUA                                                                                                                                30003          46
+MATRICULA                                                                                                                              3004          24
+             / (SELECT COUNT(DISTINCT DNI_ALUMNO) FROM MATRICULA)) bytes_por_clave
+                *
+ERROR at line 2:
+ORA-00937: not a single-group group function
+Help: https://docs.oracle.com/error-help/db/ora-00937/
+
+
 --- recuentos originales y copias
+Esperado: MATRICULA 3004 / 3004 y EVALUA 30003 / 30003
 
-RELACION  ORIGINALES	 COPIAS
+RELACION  ORIGINALES     COPIAS
 --------- ---------- ----------
-MATRICULA	3004	   3004
-EVALUA	       30003	  30003
---- diferencias en ambos sentidos (debe dar 0)
+MATRICULA       3004       3004
+EVALUA         30003      30003
+--- diferencias en ambos sentidos
+Esperado: 0 en los cuatro casos
 
-DIFERENCIAS_MATRICULA
----------------------
-		    0
+CASO                      DIFERENCIAS
+------------------------- -----------
+MATRICULA - MATRICULA_CLU           0
+MATRICULA_CLU - MATRICULA           0
+EVALUA - EVALUA_CLU                 0
+EVALUA_CLU - EVALUA                 0
+--- repeticiones por (alumno, grupo) en EVALUA y EVALUA_CLU
+Esperado: 0 discrepancias en ambos sentidos
 
-DIFERENCIAS_EVALUA
-------------------
-		 0
---- duplicados: veces que aparece cada (alumno, grupo) en EVALUA (debe coincidir)
-
-DISCREPANCIAS
--------------
-	    0
+CASO                DISCREPANCIAS
+------------------- -------------
+EVALUA - EVALUA_CLU             0
+EVALUA_CLU - EVALUA             0
 --- filas por clave del clúster (media y máximo)
+Esperado: 1503 claves, media 21,96, máximo 22
 
-    CLAVES	MEDIA	  MAXIMO
+    CLAVES      MEDIA     MAXIMO
 ---------- ---------- ----------
-      1503	21.96	      22
+      1503      21.96         22
 --- USER_CLUSTERS
 
-CLUSTER_NAME															 CLUST	 KEY_SIZE TABLESPACE_NAME
+CLUSTER_NAME                                                                                                                     CLUST   KEY_SIZE TABLESPACE_NAME
 -------------------------------------------------------------------------------------------------------------------------------- ----- ---------- ------------------------------
-CLU_MATRICULA_EVALUA														 INDEX	     4096 ALUMNO_DATA
+CLU_MATRICULA_EVALUA                                                                                                             INDEX       1200 ALUMNO_DATA
 --- USER_TABLES
 
-TABLE_NAME															 CLUSTER_NAME
+TABLE_NAME                                                                                                                       CLUSTER_NAME
 -------------------------------------------------------------------------------------------------------------------------------- --------------------------------------------------------------------------------------------------------------------------------
-EVALUA_CLU															 CLU_MATRICULA_EVALUA
-MATRICULA_CLU															 CLU_MATRICULA_EVALUA
+EVALUA_CLU                                                                                                                       CLU_MATRICULA_EVALUA
+MATRICULA_CLU                                                                                                                    CLU_MATRICULA_EVALUA
 --- USER_INDEXES (índice del clúster)
 
-INDEX_NAME															 INDEX_TYPE		     TABLE_NAME
--------------------------------------------------------------------------------------------------------------------------------- --------------------------- --------------------------------------------------------------------------------------------------------------------------------
-TABLESPACE_NAME
-------------------------------
-IDX_CLU_MATRICULA_EVALUA													 CLUSTER		     CLU_MATRICULA_EVALUA
-ALUMNO_DATA
+INDEX_NAME                                                                                                                       INDEX_TYPE                  TABLE_NAME                                                                                                                       STATUS
+-------------------------------------------------------------------------------------------------------------------------------- --------------------------- -------------------------------------------------------------------------------------------------------------------------------- --------
+IDX_CLU_MATRICULA_EVALUA                                                                                                         CLUSTER                     CLU_MATRICULA_EVALUA                                                                                                             VALID
+--- USER_CONSTRAINTS de las copias
 
---- USER_CONSTRAINTS
-
-TABLE_NAME															 CONSTRAINT_NAME														  C STATUS
+TABLE_NAME                                                                                                                       CONSTRAINT_NAME                                                                                                                  C STATUS
 -------------------------------------------------------------------------------------------------------------------------------- -------------------------------------------------------------------------------------------------------------------------------- - --------
-EVALUA_CLU															 CK_EVALUA_CLU_CONV														  C ENABLED
-EVALUA_CLU															 CK_EVALUA_CLU_NOTA														  C ENABLED
-EVALUA_CLU															 SYS_C0014818															  C ENABLED
-EVALUA_CLU															 SYS_C0014819															  C ENABLED
-EVALUA_CLU															 PK_EVALUA_CLU															  P ENABLED
-EVALUA_CLU															 FK_EVALUA_CLU_IMPARTE														  R ENABLED
-EVALUA_CLU															 FK_EVALUA_CLU_MATRICULA													  R ENABLED
-MATRICULA_CLU															 CK_MATRICULA_CLU_CURSO 													  C ENABLED
-MATRICULA_CLU															 SYS_C0014813															  C ENABLED
-MATRICULA_CLU															 PK_MATRICULA_CLU														  P ENABLED
-MATRICULA_CLU															 FK_MATRICULA_CLU_ALUMNO													  R ENABLED
-MATRICULA_CLU															 FK_MATRICULA_CLU_GRUPO 													  R ENABLED
+EVALUA_CLU                                                                                                                       CK_EVALUA_CLU_CONV                                                                                                               C ENABLED
+EVALUA_CLU                                                                                                                       CK_EVALUA_CLU_NOTA                                                                                                               C ENABLED
+EVALUA_CLU                                                                                                                       SYS_C0015118                                                                                                                     C ENABLED
+EVALUA_CLU                                                                                                                       SYS_C0015119                                                                                                                     C ENABLED
+EVALUA_CLU                                                                                                                       PK_EVALUA_CLU                                                                                                                    P ENABLED
+EVALUA_CLU                                                                                                                       FK_EVALUA_CLU_IMPARTE                                                                                                            R ENABLED
+EVALUA_CLU                                                                                                                       FK_EVALUA_CLU_MATRICULA                                                                                                          R ENABLED
+MATRICULA_CLU                                                                                                                    SYS_C0015113                                                                                                                     C ENABLED
+MATRICULA_CLU                                                                                                                    PK_MATRICULA_CLU                                                                                                                 P ENABLED
+MATRICULA_CLU                                                                                                                    FK_MATRICULA_CLU_ALUMNO                                                                                                          R ENABLED
+MATRICULA_CLU                                                                                                                    FK_MATRICULA_CLU_GRUPO                                                                                                           R ENABLED
+MATRICULA_CLU                                                                                                                    UQ_MATRICULA_CLU_ALUMNO_CURSO                                                                                                    U ENABLED
+--- USER_CONSTRAINTS de los originales (para comparar)
 
----------- F-CLU-01 · JOIN por DNI_ALUMNO ---------
+TABLE_NAME                                                                                                                       CONSTRAINT_NAME                                                                                                                  C STATUS
+-------------------------------------------------------------------------------------------------------------------------------- -------------------------------------------------------------------------------------------------------------------------------- - --------
+EVALUA                                                                                                                           CK_EVALUA_CONVOCATORIA                                                                                                           C ENABLED
+EVALUA                                                                                                                           CK_EVALUA_NOTA                                                                                                                   C ENABLED
+EVALUA                                                                                                                           SYS_C0015095                                                                                                                     C ENABLED
+EVALUA                                                                                                                           SYS_C0015096                                                                                                                     C ENABLED
+EVALUA                                                                                                                           PK_EVALUA                                                                                                                        P ENABLED
+EVALUA                                                                                                                           FK_EVALUA_IMPARTE                                                                                                                R ENABLED
+EVALUA                                                                                                                           FK_EVALUA_MATRICULA                                                                                                              R ENABLED
+MATRICULA                                                                                                                        SYS_C0015082                                                                                                                     C ENABLED
+MATRICULA                                                                                                                        PK_MATRICULA                                                                                                                     P ENABLED
+MATRICULA                                                                                                                        FK_MATRICULA_ALUMNO                                                                                                              R ENABLED
+MATRICULA                                                                                                                        FK_MATRICULA_GRUPO                                                                                                               R ENABLED
+MATRICULA                                                                                                                        UQ_MATRICULA_ALUMNO_CURSO                                                                                                        U ENABLED
+--- índices disponibles en originales y copias
+
+TABLE_NAME                                                                                                                       INDEX_NAME                                                                                                                       INDEX_TYPE
+-------------------------------------------------------------------------------------------------------------------------------- -------------------------------------------------------------------------------------------------------------------------------- ---------------------------
+CLU_MATRICULA_EVALUA                                                                                                             IDX_CLU_MATRICULA_EVALUA                                                                                                         CLUSTER
+EVALUA                                                                                                                           IDX_EVALUA_ASIG_NOTA                                                                                                             NORMAL
+EVALUA                                                                                                                           IDX_EVALUA_GRUPO_NOTA                                                                                                            NORMAL
+EVALUA                                                                                                                           IDX_EVALUA_PROFESOR                                                                                                              NORMAL
+EVALUA                                                                                                                           PK_EVALUA                                                                                                                        NORMAL
+EVALUA_CLU                                                                                                                       PK_EVALUA_CLU                                                                                                                    NORMAL
+MATRICULA                                                                                                                        PK_MATRICULA                                                                                                                     NORMAL
+MATRICULA                                                                                                                        UQ_MATRICULA_ALUMNO_CURSO                                                                                                        NORMAL
+MATRICULA_CLU                                                                                                                    PK_MATRICULA_CLU                                                                                                                 NORMAL
+MATRICULA_CLU                                                                                                                    UQ_MATRICULA_CLU_ALUMNO_CURSO                                                                                                    NORMAL
+--- espacio: tablas heap frente a clúster
+
+SEGMENT_NAME                                                                                                                     SEGMENT_TYPE           BLOCKS        KIB
+-------------------------------------------------------------------------------------------------------------------------------- ------------------ ---------- ----------
+CLU_MATRICULA_EVALUA                                                                                                             CLUSTER                   384       3072
+IDX_CLU_MATRICULA_EVALUA                                                                                                         INDEX                      16        128
+EVALUA                                                                                                                           TABLE                     256       2048
+MATRICULA                                                                                                                        TABLE                      16        128
+
+---------- F-CLU-01 · expediente de un alumno: MATRICULA JOIN EVALUA ---------
 --- ANTES · tablas originales (heap)
 
 PLAN_TABLE_OUTPUT
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-Plan hash value: 901970084
+Plan hash value: 2339187426
 
------------------------------------------------------------------------------------------------------
-| Id  | Operation			     | Name	    | Rows  | Bytes | Cost (%CPU)| Time     |
------------------------------------------------------------------------------------------------------
-|   0 | SELECT STATEMENT		     |		    |	 40 |  1720 |	 26   (0)| 00:00:01 |
-|*  1 |  HASH JOIN			     |		    |	 40 |  1720 |	 26   (0)| 00:00:01 |
-|   2 |   TABLE ACCESS BY INDEX ROWID BATCHED| MATRICULA    |	  2 |	 48 |	  4   (0)| 00:00:01 |
-|*  3 |    INDEX RANGE SCAN		     | PK_MATRICULA |	  2 |	    |	  2   (0)| 00:00:01 |
-|   4 |   TABLE ACCESS BY INDEX ROWID BATCHED| EVALUA	    |	 20 |	380 |	 22   (0)| 00:00:01 |
-|*  5 |    INDEX RANGE SCAN		     | PK_EVALUA    |	 20 |	    |	  2   (0)| 00:00:01 |
------------------------------------------------------------------------------------------------------
+------------------------------------------------------------------------------------------------------
+| Id  | Operation                             | Name         | Rows  | Bytes | Cost (%CPU)| Time     |
+------------------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT                      |              |     1 |    47 |     8   (0)| 00:00:01 |
+|   1 |  NESTED LOOPS                         |              |     1 |    47 |     8   (0)| 00:00:01 |
+|   2 |   NESTED LOOPS                        |              |     2 |    47 |     8   (0)| 00:00:01 |
+|   3 |    TABLE ACCESS BY INDEX ROWID BATCHED| MATRICULA    |     2 |    48 |     4   (0)| 00:00:01 |
+|*  4 |     INDEX RANGE SCAN                  | PK_MATRICULA |     2 |       |     2   (0)| 00:00:01 |
+|*  5 |    INDEX RANGE SCAN                   | PK_EVALUA    |     1 |       |     1   (0)| 00:00:01 |
+|   6 |   TABLE ACCESS BY INDEX ROWID         | EVALUA       |     1 |    23 |     2   (0)| 00:00:01 |
+------------------------------------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
-   1 - access("E"."DNI_ALUMNO"="M"."DNI_ALUMNO")
-   3 - access("M"."DNI_ALUMNO"='80000001Q')
-   5 - access("E"."DNI_ALUMNO"='80000001Q')
+   4 - access("M"."DNI_ALUMNO"='80000001Q')
+   5 - access("E"."DNI_ALUMNO"='80000001Q' AND "E"."ID_GRUPO"="M"."ID_GRUPO")
+       filter("E"."ID_GRUPO"="M"."ID_GRUPO")
+
+Note
+-----
+   - this is an adaptive plan
+Esperado: 20 filas, suma de notas 19,4
 
      FILAS SUMA_NOTAS
 ---------- ----------
-	40	 38.8
+        20       19.4
 --- DESPUÉS · tablas del clúster
 
 PLAN_TABLE_OUTPUT
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-Plan hash value: 893306515
+Plan hash value: 1517839645
 
----------------------------------------------------------------------------------------------------
-| Id  | Operation	       | Name			  | Rows  | Bytes | Cost (%CPU)| Time	  |
----------------------------------------------------------------------------------------------------
-|   0 | SELECT STATEMENT       |			  |    40 |  1720 |	4   (0)| 00:00:01 |
-|   1 |  MERGE JOIN CARTESIAN  |			  |    40 |  1720 |	4   (0)| 00:00:01 |
-|   2 |   TABLE ACCESS CLUSTER | MATRICULA_CLU		  |	2 |    48 |	2   (0)| 00:00:01 |
-|*  3 |    INDEX UNIQUE SCAN   | IDX_CLU_MATRICULA_EVALUA |	1 |	  |	1   (0)| 00:00:01 |
-|   4 |   BUFFER SORT	       |			  |    20 |   380 |	2   (0)| 00:00:01 |
-|   5 |    TABLE ACCESS CLUSTER| EVALUA_CLU		  |    20 |   380 |	1   (0)| 00:00:01 |
-|*  6 |     INDEX UNIQUE SCAN  | IDX_CLU_MATRICULA_EVALUA |	1 |	  |	0   (0)| 00:00:01 |
----------------------------------------------------------------------------------------------------
+--------------------------------------------------------------------------------------------------
+| Id  | Operation             | Name                     | Rows  | Bytes | Cost (%CPU)| Time     |
+--------------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT      |                          |     2 |    94 |     4   (0)| 00:00:01 |
+|   1 |  NESTED LOOPS         |                          |     2 |    94 |     4   (0)| 00:00:01 |
+|   2 |   TABLE ACCESS CLUSTER| MATRICULA_CLU            |     2 |    48 |     2   (0)| 00:00:01 |
+|*  3 |    INDEX UNIQUE SCAN  | IDX_CLU_MATRICULA_EVALUA |     1 |       |     1   (0)| 00:00:01 |
+|*  4 |   TABLE ACCESS CLUSTER| EVALUA_CLU               |     1 |    23 |     1   (0)| 00:00:01 |
+|*  5 |    INDEX UNIQUE SCAN  | IDX_CLU_MATRICULA_EVALUA |     1 |       |     0   (0)| 00:00:01 |
+--------------------------------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    3 - access("M"."DNI_ALUMNO"='80000001Q')
-   6 - access("E"."DNI_ALUMNO"='80000001Q')
+   4 - filter("E"."ID_GRUPO"="M"."ID_GRUPO")
+   5 - access("E"."DNI_ALUMNO"='80000001Q')
+
+Note
+-----
+   - this is an adaptive plan
+Esperado: 20 filas, suma de notas 19,4
 
      FILAS SUMA_NOTAS
 ---------- ----------
-	40	 38.8
+        20       19.4
+--- mismas filas en heap y clúster (diferencias en ambos sentidos)
+Esperado: 0 y 0
 
----------- F-CLU-02 · consulta de una tabla por ID_GRUPO ---------
+CASO       DIFERENCIAS
+---------- -----------
+HEAP - CLU           0
+CLU - HEAP           0
+
+---------- F-CLU-02 · alumnos de un grupo (una tabla, otra clave) ---------
 --- ANTES · MATRICULA (heap)
 
 PLAN_TABLE_OUTPUT
@@ -592,20 +787,21 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 1771793880
 
 -------------------------------------------------------------------------------
-| Id  | Operation	  | Name      | Rows  | Bytes | Cost (%CPU)| Time     |
+| Id  | Operation         | Name      | Rows  | Bytes | Cost (%CPU)| Time     |
 -------------------------------------------------------------------------------
-|   0 | SELECT STATEMENT  |	      |    25 |   600 |     5	(0)| 00:00:01 |
-|*  1 |  TABLE ACCESS FULL| MATRICULA |    25 |   600 |     5	(0)| 00:00:01 |
+|   0 | SELECT STATEMENT  |           |    25 |   600 |     5   (0)| 00:00:01 |
+|*  1 |  TABLE ACCESS FULL| MATRICULA |    25 |   600 |     5   (0)| 00:00:01 |
 -------------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
 ---------------------------------------------------
 
    1 - filter("ID_GRUPO"='G01')
+Esperado: 25 filas
 
      FILAS
 ----------
-	25
+        25
 --- DESPUÉS · MATRICULA_CLU (clúster)
 
 PLAN_TABLE_OUTPUT
@@ -613,11 +809,11 @@ PLAN_TABLE_OUTPUT
 Plan hash value: 862585423
 
 --------------------------------------------------------------------------------------------------------
-| Id  | Operation			    | Name	       | Rows  | Bytes | Cost (%CPU)| Time     |
+| Id  | Operation                           | Name             | Rows  | Bytes | Cost (%CPU)| Time     |
 --------------------------------------------------------------------------------------------------------
-|   0 | SELECT STATEMENT		    |		       |    24 |   576 |    30	 (0)| 00:00:01 |
-|   1 |  TABLE ACCESS BY INDEX ROWID BATCHED| MATRICULA_CLU    |    24 |   576 |    30	 (0)| 00:00:01 |
-|*  2 |   INDEX SKIP SCAN		    | PK_MATRICULA_CLU |    24 |       |    17	 (0)| 00:00:01 |
+|   0 | SELECT STATEMENT                    |                  |    24 |   576 |    20   (0)| 00:00:01 |
+|   1 |  TABLE ACCESS BY INDEX ROWID BATCHED| MATRICULA_CLU    |    24 |   576 |    20   (0)| 00:00:01 |
+|*  2 |   INDEX SKIP SCAN                   | PK_MATRICULA_CLU |    24 |       |    17   (0)| 00:00:01 |
 --------------------------------------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
@@ -625,193 +821,433 @@ Predicate Information (identified by operation id):
 
    2 - access("ID_GRUPO"='G01')
        filter("ID_GRUPO"='G01')
+Esperado: 25 filas
 
      FILAS
 ----------
-	25
---- operación válida sobre la copia (se deshace después)
+        25
+--- mismas filas en heap y clúster (diferencias en ambos sentidos)
+Esperado: 0 y 0
 
-FILAS_ANTES
------------
-	  1
+CASO       DIFERENCIAS
+---------- -----------
+HEAP - CLU           0
+CLU - HEAP           0
+--- operación válida sobre la copia: modificar una nota y deshacerla
+Esperado: nota 0,21 antes, 1,21 tras la modificación y 0,21 tras ROLLBACK
 
-FILAS_TRAS_BORRADO
+NOTA_ANTES
+----------
+       .21
+
+NOTA_MODIFICADA
+---------------
+           1.21
+
+NOTA_TRAS_ROLLBACK
 ------------------
-		 0
-
-FILAS_TRAS_ROLLBACK
--------------------
-		  1
---- operación rechazada por restricción (error esperado)
-Esperado ORA-02291 · obtenido: ORA-02291: integrity constraint (ALUMNO.FK_EVALUA_CLU_MATRICULA) violated - parent key not found
+               .21
 
 ==================== 4. VISTAS MATERIALIZADAS ====================
 
-==================== 4. VISTAS MATERIALIZADAS ====================
+---------- F-VM-01 · MV_EVALUA_GRUPO_ASIG y vista ordinaria V_EVALUA_GRUPO_ASIG ---------
+--- volumen y espacio de la VM
+Esperado: 1202 filas (120 grupos x 10 asignaturas + 2 de los datos semilla)
 
----------- F-VM-01 · MV_EVALUA_GRUPO_ASIG + vista ordinaria ---------
+  FILAS_VM
+----------
+      1202
+
+SEGMENT_NAME                                                                                                                     SEGMENT_TYPE           BLOCKS        KIB
+-------------------------------------------------------------------------------------------------------------------------------- ------------------ ---------- ----------
+MV_EVALUA_GRUPO_ASIG                                                                                                             TABLE                       8         64
 --- configuración en USER_MVIEWS
 
-MVIEW_NAME															 BUILD_MOD REFRESH_M REFRESH_ R STALENESS	    LAST_REFRESH_DATE
--------------------------------------------------------------------------------------------------------------------------------- --------- --------- -------- - ------------------- ------------------
-MV_EVALUA_GRUPO_ASIG														 IMMEDIATE DEMAND    COMPLETE N FRESH		    08-DEC-26
---- PASO 1 · situación inicial: vista y VM coinciden (0 diferencias)
+MVIEW_NAME                                                                                                                       BUILD_MOD REFRESH_M REFRESH_ R STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
+-------------------------------------------------------------------------------------------------------------------------------- --------- --------- -------- - ------------------- ------------------- -------------------
+MV_EVALUA_GRUPO_ASIG                                                                                                             IMMEDIATE DEMAND    COMPLETE N FRESH               VALID               09/12/2026 22:00:24
+--- plan · consulta sobre la tabla original (lo que ejecuta la vista ordinaria)
+
+PLAN_TABLE_OUTPUT
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Plan hash value: 836052480
+
+-----------------------------------------------------------------------------
+| Id  | Operation          | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
+-----------------------------------------------------------------------------
+|   0 | SELECT STATEMENT   |        |  1027 | 13351 |    70   (3)| 00:00:01 |
+|   1 |  HASH GROUP BY     |        |  1027 | 13351 |    70   (3)| 00:00:01 |
+|   2 |   TABLE ACCESS FULL| EVALUA | 30003 |   380K|    68   (0)| 00:00:01 |
+-----------------------------------------------------------------------------
+--- plan · consulta equivalente sobre la vista ordinaria
+
+PLAN_TABLE_OUTPUT
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Plan hash value: 836052480
+
+-----------------------------------------------------------------------------
+| Id  | Operation          | Name   | Rows  | Bytes | Cost (%CPU)| Time     |
+-----------------------------------------------------------------------------
+|   0 | SELECT STATEMENT   |        |  1027 | 13351 |    70   (3)| 00:00:01 |
+|   1 |  HASH GROUP BY     |        |  1027 | 13351 |    70   (3)| 00:00:01 |
+|   2 |   TABLE ACCESS FULL| EVALUA | 30003 |   380K|    68   (0)| 00:00:01 |
+-----------------------------------------------------------------------------
+--- plan · consulta equivalente sobre la VM
+
+PLAN_TABLE_OUTPUT
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Plan hash value: 318010111
+
+---------------------------------------------------------------------------------------------
+| Id  | Operation            | Name                 | Rows  | Bytes | Cost (%CPU)| Time     |
+---------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT     |                      |  1202 | 27646 |     4   (0)| 00:00:01 |
+|   1 |  MAT_VIEW ACCESS FULL| MV_EVALUA_GRUPO_ASIG |  1202 | 27646 |     4   (0)| 00:00:01 |
+---------------------------------------------------------------------------------------------
+--- PASO 1 · situación inicial
+Esperado: VISTA y VM iguales en G01/AS01 (media 4,96); 0 diferencias
+
+ORIGE NUM_EVALUACIONES NOTA_MEDIA NOTA_MINIMA NOTA_MAXIMA
+----- ---------------- ---------- ----------- -----------
+VISTA               25       4.96         .21        9.94
+VM                  25       4.96         .21        9.94
 
 DIFERENCIAS
 -----------
-	  0
---- PASO 2 · modificar EVALUA y COMMIT: la vista cambia, la VM no
+          0
+--- PASO 2 · modificar EVALUA y COMMIT
+Esperado: la VISTA refleja el cambio (media 5) y la VM conserva el dato anterior (4,96)
+2 diferencias (la fila G01/AS01 contada en cada sentido)
 
-ID_GRUPO   COD_ASIGNA MEDIA_VISTA   MEDIA_VM
----------- ---------- ----------- ----------
-G01	   AS01 		5	4.96
-
-DIFERENCIAS
------------
-	  2
---- PASO 3 · refresco completo: la VM se actualiza
+ORIGE NUM_EVALUACIONES NOTA_MEDIA NOTA_MINIMA NOTA_MAXIMA
+----- ---------------- ---------- ----------- -----------
+VISTA               25          5         .56        9.94
+VM                  25       4.96         .21        9.94
 
 DIFERENCIAS
 -----------
-	  0
+          2
 
-MVIEW_NAME															 STALENESS	     LAST_REFRESH_DATE
--------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------
-MV_EVALUA_GRUPO_ASIG														 FRESH		     08-DEC-26
---- PASO 4 · restaurar el dato y COMMIT: la VM vuelve a quedar desfasada
+MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
+-------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
+MV_EVALUA_GRUPO_ASIG                                                                                                             NEEDS_COMPILE       NEEDS_COMPILE       09/12/2026 22:00:24
+--- PASO 3 · refresco completo
+Esperado: VISTA y VM con media 5; 0 diferencias; hora de refresco posterior a la del paso 2
+
+ORIGE NUM_EVALUACIONES NOTA_MEDIA NOTA_MINIMA NOTA_MAXIMA
+----- ---------------- ---------- ----------- -----------
+VISTA               25          5         .56        9.94
+VM                  25          5         .56        9.94
 
 DIFERENCIAS
 -----------
-	  2
---- PASO 5 · refresco final: sin diferencias en ningún sentido
+          0
+
+MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
+-------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
+MV_EVALUA_GRUPO_ASIG                                                                                                             FRESH               VALID               09/12/2026 22:00:24
+--- PASO 4 · restaurar el dato (operación inversa) y COMMIT
+Esperado: VISTA con media 4,96 y VM todavía con 5; 2 diferencias
+
+ORIGE NUM_EVALUACIONES NOTA_MEDIA NOTA_MINIMA NOTA_MAXIMA
+----- ---------------- ---------- ----------- -----------
+VISTA               25       4.96         .21        9.94
+VM                  25          5         .56        9.94
 
 DIFERENCIAS
 -----------
-	  0
+          2
+
+MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
+-------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
+MV_EVALUA_GRUPO_ASIG                                                                                                             NEEDS_COMPILE       NEEDS_COMPILE       09/12/2026 22:00:24
+--- PASO 5 · refresco final
+Esperado: VISTA y VM con media 4,96; 0 diferencias en ningún sentido
+
+ORIGE NUM_EVALUACIONES NOTA_MEDIA NOTA_MINIMA NOTA_MAXIMA
+----- ---------------- ---------- ----------- -----------
+VISTA               25       4.96         .21        9.94
+VM                  25       4.96         .21        9.94
+
+CASO       DIFERENCIAS
+---------- -----------
+VISTA - VM           0
+VM - VISTA           0
+
+MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
+-------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
+MV_EVALUA_GRUPO_ASIG                                                                                                             FRESH               VALID               09/12/2026 22:00:24
 
 ---------- F-VM-02 · MV_ASIG_RENDIMIENTO (EVALUA JOIN ASIGNATURA) ---------
+--- volumen y espacio de la VM
+Esperado: 12 filas (asignaturas con evaluaciones)
+
+  FILAS_VM
+----------
+        12
+
+SEGMENT_NAME                                                                                                                     SEGMENT_TYPE           BLOCKS        KIB
+-------------------------------------------------------------------------------------------------------------------------------- ------------------ ---------- ----------
+MV_ASIG_RENDIMIENTO                                                                                                              TABLE                       8         64
 --- configuración en USER_MVIEWS
 
-MVIEW_NAME															 BUILD_MOD REFRESH_M REFRESH_ R STALENESS	    LAST_REFRESH_DATE
--------------------------------------------------------------------------------------------------------------------------------- --------- --------- -------- - ------------------- ------------------
-MV_ASIG_RENDIMIENTO														 IMMEDIATE DEMAND    COMPLETE N FRESH		    08-DEC-26
---- PASO 1 · situación inicial (0 diferencias)
+MVIEW_NAME                                                                                                                       BUILD_MOD REFRESH_M REFRESH_ R STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
+-------------------------------------------------------------------------------------------------------------------------------- --------- --------- -------- - ------------------- ------------------- -------------------
+MV_ASIG_RENDIMIENTO                                                                                                              IMMEDIATE DEMAND    COMPLETE N FRESH               VALID               09/12/2026 22:00:24
+--- plan · consulta sobre las tablas originales
+
+PLAN_TABLE_OUTPUT
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Plan hash value: 3370870265
+
+-----------------------------------------------------------------------------------------------------
+| Id  | Operation                    | Name                 | Rows  | Bytes | Cost (%CPU)| Time     |
+-----------------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT             |                      |    12 |   756 |    32  (10)| 00:00:01 |
+|   1 |  MERGE JOIN                  |                      |    12 |   756 |    32  (10)| 00:00:01 |
+|   2 |   TABLE ACCESS BY INDEX ROWID| ASIGNATURA           |    13 |   247 |     2   (0)| 00:00:01 |
+|   3 |    INDEX FULL SCAN           | PK_ASIGNATURA        |    13 |       |     1   (0)| 00:00:01 |
+|*  4 |   SORT JOIN                  |                      |    12 |   528 |    30  (10)| 00:00:01 |
+|   5 |    VIEW                      | VW_GBC_5             |    12 |   528 |    29   (7)| 00:00:01 |
+|   6 |     HASH GROUP BY            |                      |    12 |   108 |    29   (7)| 00:00:01 |
+|   7 |      INDEX FAST FULL SCAN    | IDX_EVALUA_ASIG_NOTA | 30003 |   263K|    27   (0)| 00:00:01 |
+-----------------------------------------------------------------------------------------------------
+
+Predicate Information (identified by operation id):
+---------------------------------------------------
+
+   4 - access("S"."COD_ASIGNATURA"="ITEM_1")
+       filter("S"."COD_ASIGNATURA"="ITEM_1")
+--- plan · consulta equivalente sobre la VM
+
+PLAN_TABLE_OUTPUT
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Plan hash value: 3353350747
+
+--------------------------------------------------------------------------------------------
+| Id  | Operation            | Name                | Rows  | Bytes | Cost (%CPU)| Time     |
+--------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT     |                     |    12 |   372 |     3   (0)| 00:00:01 |
+|   1 |  MAT_VIEW ACCESS FULL| MV_ASIG_RENDIMIENTO |    12 |   372 |     3   (0)| 00:00:01 |
+--------------------------------------------------------------------------------------------
+--- PASO 1 · situación inicial
+Esperado: 0 diferencias entre la consulta de definición y la VM
 
 DIFERENCIAS
 -----------
-	  0
---- PASO 2a · cambio en ASIGNATURA (tabla del JOIN) y COMMIT
+          0
+--- PASO 2a · cambiar el nombre de AS01 en ASIGNATURA y COMMIT
+Esperado: CONSULTA con «Asignatura 1 (T)», VM con «Asignatura 1»; 2 diferencias
 
-COD_ASIGNA NOMBRE				    NUM_EVALUACIONES SUMA_NOTAS NOTA_MEDIA
----------- ---------------------------------------- ---------------- ---------- ----------
-AS01	   Asignatura 1 					3000   14736.66       4.91
+ORIGEN   COD_ASIGNA NOMBRE                                            N       SUMA      MEDIA
+-------- ---------- ---------------------------------------- ---------- ---------- ----------
+CONSULTA AS01       Asignatura 1 (T)                               3000   14736.66       4.91
+VM       AS01       Asignatura 1                                   3000   14736.66       4.91
 
-COD_ NOMBRE					       N	 SN	     M
----- ---------------------------------------- ---------- ---------- ----------
-AS01 Asignatura 1 (T)				    3000   14736.66	  4.91
+DIFERENCIAS
+-----------
+          2
+
+MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
+-------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
+MV_ASIG_RENDIMIENTO                                                                                                              NEEDS_COMPILE       NEEDS_COMPILE       09/12/2026 22:00:24
 --- PASO 3a · refresco completo
+Esperado: VM con «Asignatura 1 (T)»; 0 diferencias
 
-COD_ASIGNA NOMBRE				    NUM_EVALUACIONES SUMA_NOTAS NOTA_MEDIA
----------- ---------------------------------------- ---------------- ---------- ----------
-AS01	   Asignatura 1 (T)					3000   14736.66       4.91
---- PASO 4a · restaurar ASIGNATURA y COMMIT
---- PASO 2b · cambio en EVALUA (la otra tabla del JOIN) y COMMIT
-
-COD_ASIGNA NOMBRE				    NUM_EVALUACIONES SUMA_NOTAS NOTA_MEDIA
----------- ---------------------------------------- ---------------- ---------- ----------
-AS01	   Asignatura 1 					3000   14736.66       4.91
-
-COD_ NOMBRE					       N	 SN	     M
----- ---------------------------------------- ---------- ---------- ----------
-AS01 Asignatura 1				    3000   14737.66	  4.91
---- PASO 3b · refresco completo
-
-COD_ASIGNA NOMBRE				    NUM_EVALUACIONES SUMA_NOTAS NOTA_MEDIA
----------- ---------------------------------------- ---------------- ---------- ----------
-AS01	   Asignatura 1 					3000   14737.66       4.91
---- PASO 4b · restaurar EVALUA y COMMIT
---- PASO 5 · refresco final: la VM coincide con la consulta de definición
+OR COD_ASIGNA NOMBRE                                   NUM_EVALUACIONES SUMA_NOTAS NOTA_MEDIA
+-- ---------- ---------------------------------------- ---------------- ---------- ----------
+VM AS01       Asignatura 1 (T)                                     3000   14736.66       4.91
 
 DIFERENCIAS
 -----------
-	  0
+          0
 
-MVIEW_NAME															 STALENESS	     LAST_REFRESH_DATE
--------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------
-MV_ASIG_RENDIMIENTO														 FRESH		     08-DEC-26
---- estado final: refresco común y comprobación en USER_MVIEWS
+MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
+-------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
+MV_ASIG_RENDIMIENTO                                                                                                              FRESH               VALID               09/12/2026 22:00:24
+--- PASO 4a · restaurar el nombre (operación inversa) y COMMIT
+Esperado: CONSULTA con «Asignatura 1», VM todavía con «Asignatura 1 (T)»; 2 diferencias
 
-MVIEW_NAME															 BUILD_MOD REFRESH_M REFRESH_ R COMPILE_STATE	    STALENESS
--------------------------------------------------------------------------------------------------------------------------------- --------- --------- -------- - ------------------- -------------------
-MV_ASIG_RENDIMIENTO														 IMMEDIATE DEMAND    COMPLETE N VALID		    FRESH
-MV_EVALUA_GRUPO_ASIG														 IMMEDIATE DEMAND    COMPLETE N VALID		    FRESH
+ORIGEN   COD_ASIGNA NOMBRE                                            N       SUMA      MEDIA
+-------- ---------- ---------------------------------------- ---------- ---------- ----------
+CONSULTA AS01       Asignatura 1                                   3000   14736.66       4.91
+VM       AS01       Asignatura 1 (T)                               3000   14736.66       4.91
+
+DIFERENCIAS
+-----------
+          2
+--- PASO 5a · refresco
+Esperado: 0 diferencias (VM de nuevo igual a la situación inicial)
+
+DIFERENCIAS
+-----------
+          0
+--- PASO 2b · subir 1 punto una nota de AS01 en EVALUA y COMMIT
+Esperado: CONSULTA con suma 14737,66 y VM con 14736,66 (la media redondeada sigue en 4,91); 2 diferencias
+
+ORIGEN   COD_ASIGNA NOMBRE                                            N       SUMA      MEDIA
+-------- ---------- ---------------------------------------- ---------- ---------- ----------
+CONSULTA AS01       Asignatura 1                                   3000   14737.66       4.91
+VM       AS01       Asignatura 1                                   3000   14736.66       4.91
+
+DIFERENCIAS
+-----------
+          2
+
+MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
+-------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
+MV_ASIG_RENDIMIENTO                                                                                                              NEEDS_COMPILE       NEEDS_COMPILE       09/12/2026 22:00:24
+--- PASO 3b · refresco completo
+Esperado: VM con suma 14737,66; 0 diferencias
+
+OR COD_ASIGNA NOMBRE                                   NUM_EVALUACIONES SUMA_NOTAS NOTA_MEDIA
+-- ---------- ---------------------------------------- ---------------- ---------- ----------
+VM AS01       Asignatura 1                                         3000   14737.66       4.91
+
+DIFERENCIAS
+-----------
+          0
+
+MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
+-------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
+MV_ASIG_RENDIMIENTO                                                                                                              FRESH               VALID               09/12/2026 22:00:24
+--- PASO 4b · restaurar la nota (operación inversa) y COMMIT
+Esperado: CONSULTA con suma 14736,66 y VM todavía con 14737,66; 2 diferencias
+
+ORIGEN   COD_ASIGNA NOMBRE                                            N       SUMA      MEDIA
+-------- ---------- ---------------------------------------- ---------- ---------- ----------
+CONSULTA AS01       Asignatura 1                                   3000   14736.66       4.91
+VM       AS01       Asignatura 1                                   3000   14737.66       4.91
+
+DIFERENCIAS
+-----------
+          2
+--- PASO 5b · refresco final
+Esperado: 0 diferencias en ningún sentido
+
+CASO          DIFERENCIAS
+------------- -----------
+CONSULTA - VM           0
+VM - CONSULTA           0
+
+MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
+-------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
+MV_ASIG_RENDIMIENTO                                                                                                              FRESH               VALID               09/12/2026 22:00:24
+--- estado final: refresco de las dos VM y comprobación en USER_MVIEWS
+Esperado: las dos VM con BUILD IMMEDIATE, DEMAND, COMPLETE, REWRITE N, VALID y FRESH
+
+MVIEW_NAME                                                                                                                       BUILD_MOD REFRESH_M REFRESH_ R COMPILE_STATE       STALENESS           ULTIMO_REFRESCO
+-------------------------------------------------------------------------------------------------------------------------------- --------- --------- -------- - ------------------- ------------------- -------------------
+MV_ASIG_RENDIMIENTO                                                                                                              IMMEDIATE DEMAND    COMPLETE N VALID               FRESH               09/12/2026 22:00:24
+MV_EVALUA_GRUPO_ASIG                                                                                                             IMMEDIATE DEMAND    COMPLETE N VALID               FRESH               09/12/2026 22:00:24
 
 ==================== 5. CIERRE ====================
---- objetos inválidos del esquema (debe dar 0)
+--- objetos inválidos del esquema
+Esperado: 0
 
  INVALIDOS
 ----------
-	 0
---- objetos P3 creados
+         0
+--- objetos de la P3 creados
+Esperado: 1 clúster, 5 índices, 2 VM (con su tabla contenedora), 2 tablas copia y 1 vista
 
-OBJECT_NAME															 OBJECT_TYPE
--------------------------------------------------------------------------------------------------------------------------------- -----------------------
-CLU_MATRICULA_EVALUA														 CLUSTER
-IDX_ALUMNO_APE_UP														 INDEX
-IDX_CLU_MATRICULA_EVALUA													 INDEX
-IDX_EVALUA_ASIG_NOTA														 INDEX
-IDX_EVALUA_GRUPO_NOTA														 INDEX
-IDX_EVALUA_PROFESOR														 INDEX
-MV_ASIG_RENDIMIENTO														 MATERIALIZED VIEW
-MV_EVALUA_GRUPO_ASIG														 MATERIALIZED VIEW
-EVALUA_CLU															 TABLE
-MATRICULA_CLU															 TABLE
-MV_ASIG_RENDIMIENTO														 TABLE
-MV_EVALUA_GRUPO_ASIG														 TABLE
-V_EVALUA_GRUPO_ASIG														 VIEW
+OBJECT_NAME                                                                                                                      OBJECT_TYPE             STATUS
+-------------------------------------------------------------------------------------------------------------------------------- ----------------------- -------
+CLU_MATRICULA_EVALUA                                                                                                             CLUSTER                 VALID
+IDX_ALUMNO_APE_UP                                                                                                                INDEX                   VALID
+IDX_CLU_MATRICULA_EVALUA                                                                                                         INDEX                   VALID
+IDX_EVALUA_ASIG_NOTA                                                                                                             INDEX                   VALID
+IDX_EVALUA_GRUPO_NOTA                                                                                                            INDEX                   VALID
+IDX_EVALUA_PROFESOR                                                                                                              INDEX                   VALID
+MV_ASIG_RENDIMIENTO                                                                                                              MATERIALIZED VIEW       VALID
+MV_EVALUA_GRUPO_ASIG                                                                                                             MATERIALIZED VIEW       VALID
+EVALUA_CLU                                                                                                                       TABLE                   VALID
+MATRICULA_CLU                                                                                                                    TABLE                   VALID
+MV_ASIG_RENDIMIENTO                                                                                                              TABLE                   VALID
+MV_EVALUA_GRUPO_ASIG                                                                                                             TABLE                   VALID
+V_EVALUA_GRUPO_ASIG                                                                                                              VIEW                    VALID
+--- datos restaurados: nota de control usada en las pruebas
+Esperado: 0,21 en EVALUA y en EVALUA_CLU; nombre «Asignatura 1»
+
+TABLA      NOTA_FINAL
+---------- ----------
+EVALUA            .21
+EVALUA_CLU        .21
+
+NOMBRE
+----------------------------------------
+Asignatura 1
+--- espacio de las estructuras de la P3 y de las tablas base
+
+SEGMENT_NAME                                                                                                                     SEGMENT_TYPE           BLOCKS        KIB
+-------------------------------------------------------------------------------------------------------------------------------- ------------------ ---------- ----------
+CLU_MATRICULA_EVALUA                                                                                                             CLUSTER                   384       3072
+IDX_ALUMNO_APE_UP                                                                                                                INDEX                      16        128
+IDX_CLU_MATRICULA_EVALUA                                                                                                         INDEX                      16        128
+IDX_EVALUA_ASIG_NOTA                                                                                                             INDEX                      96        768
+IDX_EVALUA_GRUPO_NOTA                                                                                                            INDEX                      96        768
+IDX_EVALUA_PROFESOR                                                                                                              INDEX                     112        896
+PK_EVALUA                                                                                                                        INDEX                     384       3072
+PK_EVALUA_CLU                                                                                                                    INDEX                     384       3072
+PK_MATRICULA                                                                                                                     INDEX                      24        192
+PK_MATRICULA_CLU                                                                                                                 INDEX                      24        192
+UQ_MATRICULA_CLU_ALUMNO_CURSO                                                                                                    INDEX                      32        256
+ALUMNO                                                                                                                           TABLE                      24        192
+ASIGNATURA                                                                                                                       TABLE                       8         64
+EVALUA                                                                                                                           TABLE                     256       2048
+MATRICULA                                                                                                                        TABLE                      16        128
+MV_ASIG_RENDIMIENTO                                                                                                              TABLE                       8         64
+MV_EVALUA_GRUPO_ASIG                                                                                                             TABLE                      16        128
 --- distribución · coincidencias y porcentaje de los filtros sobre EVALUA
+Esperado: 2 (0,01 %), 1500 (5 %), 31 (0,1 %), 310 (1,03 %), 250 (0,83 %)
 
-FILTRO			  COINCIDENCIAS        PCT
+FILTRO                    COINCIDENCIAS        PCT
 ------------------------- ------------- ----------
-NSS pocas (111111111111)	      2        .01
-NSS muchas (900000000001)	   1500 	 5
-AS01 y nota >= 9.9		     31 	.1
-nota >= 9.9			    310       1.03
-grupo G01			    250        .83
+NSS pocas (111111111111)              2        .01
+NSS muchas (900000000001)          1500          5
+AS01 y nota >= 9.9                   31         .1
+nota >= 9.9                         310       1.03
+grupo G01                           250        .83
 --- distribución · coincidencias y porcentaje de los filtros sobre ALUMNO
+Esperado: 15 (1 %), 15 (1 %), 300 (19,96 %), 150 (9,98 %)
 
-FILTRO		    COINCIDENCIAS	 PCT
+FILTRO              COINCIDENCIAS        PCT
 ------------------- ------------- ----------
 UPPER = VILARIÑO               15          1
 columna = Vilariño             15          1
 UPPER = GARCÍA                300      19.96
 columna = García              150       9.98
 --- distribución · convocatorias
+Esperado: ORDINARIA 28503 (95 %), EXTRAORDINARIA 1500 (5 %)
 
-CONVOCATORIA	     FILAS	  PCT
+CONVOCATORIA         FILAS        PCT
 --------------- ---------- ----------
-ORDINARIA	     28503	   95
-EXTRAORDINARIA	      1500	    5
+ORDINARIA            28503         95
+EXTRAORDINARIA        1500          5
 --- distribución · notas
+Esperado: 30003 filas, media 4,93, mínima 0, máxima 10
 
-     FILAS	MEDIA	  MINIMA     MAXIMA
+     FILAS      MEDIA     MINIMA     MAXIMA
 ---------- ---------- ---------- ----------
-     30003	 4.93	       0	 10
+     30003       4.93          0         10
 --- repetición · huella de las tablas principales
+Esperado: ALUMNO 1503 / 3245573405833, MATRICULA 3004 / 6436819368465,
+IMPARTE 1204 / 2637199016731, EVALUA 30003 / 64328184974206
 
-TABLA	       FILAS HUELLA
+TABLA          FILAS HUELLA
 --------- ---------- -------------------
-ALUMNO		1503 3245573405833
-MATRICULA	3004 6436819368465
-IMPARTE 	1204 2637199016731
-EVALUA	       30003 64328184974206
+ALUMNO          1503 3245573405833
+MATRICULA       3004 6436819368465
+IMPARTE         1204 2637199016731
+EVALUA         30003 64328184974206
 --- agregados de control de las vistas materializadas
+Esperado: 1202 / 30003 / 5929,22 y 12 / 30003 / 62,41
 
 GRUPOS_ASIG EVALUACIONES SUMA_MEDIAS
 ----------- ------------ -----------
-       1202	   30003     5929.22
+       1202        30003     5929.22
 
 ASIGNATURAS EVALUACIONES SUMA_MEDIAS
 ----------- ------------ -----------
-	 12	   30003       62.41
+         12        30003       62.41
 ==================== FIN DEL SCRIPT ====================

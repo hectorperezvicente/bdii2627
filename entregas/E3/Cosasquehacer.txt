@@ -1,0 +1,22 @@
+
+
+Ejecutar el script nuevo. Hay que hacer las dos ejecuciones seguidas de P3_BDII5_IES.sql y después P3_BDII5_IES_pruebas_error.sql, cada una con su SPOOL. Salen tres registros:
+P3_BDII5_IES_ejecucion_1.log
+P3_BDII5_IES_ejecucion_2.log
+P3_BDII5_IES_pruebas_error.log
+
+Las órdenes exactas están en mi mensaje del script y en el apartado 5.2 de la memoria.
+
+Revisar los registros por encima. Cada comprobación lleva una línea «Esperado: …»; mirad que lo obtenido coincida y que no haya errores ORA inesperados. Si algo falla, me pasáis el error y lo corrijo.
+Pasarme los tres registros. Con ellos relleno las 36 marcas PENDIENTE de la memoria y compruebo que las cifras que ya puse coinciden.
+Decirme la fecha de entrega y si la cabecera va con 2025-2026 o 2026-2027.
+
+SPOOL P3_BDII5_IES_ejecucion_1.log
+@P3_BDII5_IES.sql
+SPOOL OFF
+SPOOL P3_BDII5_IES_ejecucion_2.log
+@P3_BDII5_IES.sql
+SPOOL OFF
+SPOOL P3_BDII5_IES_pruebas_error.log
+@P3_BDII5_IES_pruebas_error.sql
+SPOOL OFF
