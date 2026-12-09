@@ -20,7 +20,7 @@ PROMPT ==================== PRUEBAS DE ERROR ESPERADO ====================
 
 -- 1. FK EVALUA -> MATRICULA: alumno inexistente
 DECLARE
-    v_error VARCHAR2(300);
+    v_error VARCHAR2(4000);   -- SQLERRM puede incluir varias líneas de detalle
 BEGIN
     INSERT INTO EVALUA (DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO,
                         CONVOCATORIA, NOTA_FINAL)
@@ -37,7 +37,7 @@ END;
 
 -- 2. CHECK de nota: NOTA_FINAL fuera de 0..10 (modificación de una fila)
 DECLARE
-    v_error VARCHAR2(300);
+    v_error VARCHAR2(4000);   -- SQLERRM puede incluir varias líneas de detalle
 BEGIN
     UPDATE EVALUA SET NOTA_FINAL = 11
     WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
@@ -53,7 +53,7 @@ END;
 
 -- 3. CHECK de convocatoria: valor no permitido (modificación de una fila)
 DECLARE
-    v_error VARCHAR2(300);
+    v_error VARCHAR2(4000);   -- SQLERRM puede incluir varias líneas de detalle
 BEGIN
     UPDATE EVALUA SET CONVOCATORIA = 'DICIEMBRE'
     WHERE DNI_ALUMNO = '80000001Q' AND COD_ASIGNATURA = 'AS01' AND ID_GRUPO = 'G01';
@@ -69,7 +69,7 @@ END;
 
 -- 4. PK duplicada en EVALUA
 DECLARE
-    v_error VARCHAR2(300);
+    v_error VARCHAR2(4000);   -- SQLERRM puede incluir varias líneas de detalle
 BEGIN
     INSERT INTO EVALUA (DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO,
                         CONVOCATORIA, NOTA_FINAL)
@@ -89,7 +89,7 @@ END;
 
 -- 5. CHECK de formato de curso en GRUPO
 DECLARE
-    v_error VARCHAR2(300);
+    v_error VARCHAR2(4000);   -- SQLERRM puede incluir varias líneas de detalle
 BEGIN
     INSERT INTO GRUPO (ID_GRUPO, CURSO_ACADEMICO) VALUES ('X01', '2025-2026');
     DBMS_OUTPUT.PUT_LINE('5. INESPERADO: la inserción fue aceptada');
@@ -104,7 +104,7 @@ END;
 
 -- 6. FK entre las tablas copiadas del clúster (si existe la copia)
 DECLARE
-    v_error VARCHAR2(300);
+    v_error VARCHAR2(4000);   -- SQLERRM puede incluir varias líneas de detalle
     v_existe NUMBER;
 BEGIN
     SELECT COUNT(*) INTO v_existe FROM USER_TABLES WHERE TABLE_NAME = 'EVALUA_CLU';
@@ -126,7 +126,7 @@ END;
 -- 7. UNIQUE en la copia MATRICULA_CLU: segundo grupo para el mismo alumno y curso
 --    (80000001Q ya está en G01 en 2025/2026; G02 es del mismo curso)
 DECLARE
-    v_error VARCHAR2(300);
+    v_error VARCHAR2(4000);   -- SQLERRM puede incluir varias líneas de detalle
     v_existe NUMBER;
 BEGIN
     SELECT COUNT(*) INTO v_existe FROM USER_TABLES WHERE TABLE_NAME = 'MATRICULA_CLU';
@@ -147,7 +147,7 @@ END;
 
 -- 8. Cambio válido seguido de un cambio inválido: se restaura con ROLLBACK
 DECLARE
-    v_error VARCHAR2(300);
+    v_error VARCHAR2(4000);   -- SQLERRM puede incluir varias líneas de detalle
     v_antes NUMBER;
     v_despues NUMBER;
 BEGIN

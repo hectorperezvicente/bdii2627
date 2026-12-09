@@ -27,7 +27,7 @@ ALUMNO_DATA
 
 TABLESPACE_NAME                     BYTES  MAX_BYTES
 ------------------------------ ---------- ----------
-ALUMNO_DATA                      28573696         -1
+ALUMNO_DATA                      19398656         -1
 TS_IES_DATOS                            0   67108864
 TS_IES_EVALUA                           0  134217728
 TS_IES_HIST                             0  100663296
@@ -366,7 +366,7 @@ Predicate Information (identified by operation id):
 
 COLUMN_NAME                                                                                                                      HID NUM_DISTINCT  NUM_NULLS HISTOGRAM       ANALIZADA
 -------------------------------------------------------------------------------------------------------------------------------- --- ------------ ---------- --------------- -------------------
-APELLIDOS                                                                                                                        NO            13          0 NONE            09/12/2026 22:00:10
+APELLIDOS                                                                                                                        NO            13          0 NONE            09/12/2026 22:11:17
 --- creación del índice sobre la expresión
 
 INDEX_NAME                                                                                                                       INDEX_TYPE                  UNIQUENES STATUS
@@ -389,8 +389,8 @@ IDX_ALUMNO_APE_UP                                                               
 
 COLUMN_NAME                                                                                                                      HID NUM_DISTINCT  NUM_NULLS HISTOGRAM       ANALIZADA
 -------------------------------------------------------------------------------------------------------------------------------- --- ------------ ---------- --------------- -------------------
-APELLIDOS                                                                                                                        NO            13          0 FREQUENCY       09/12/2026 22:00:12
-SYS_NC00011$                                                                                                                     YES           12          0 NONE            09/12/2026 22:00:12
+APELLIDOS                                                                                                                        NO            13          0 FREQUENCY       09/12/2026 22:11:19
+SYS_NC00011$                                                                                                                     YES           12          0 NONE            09/12/2026 22:11:19
 --- DESPUÉS · consulta compatible con la expresión UPPER (apellido poco frecuente)
 
 PLAN_TABLE_OUTPUT
@@ -598,13 +598,11 @@ TABLE_NAME                                                                      
 -------------------------------------------------------------------------------------------------------------------------------- ---------- -----------
 EVALUA                                                                                                                                30003          46
 MATRICULA                                                                                                                              3004          24
-             / (SELECT COUNT(DISTINCT DNI_ALUMNO) FROM MATRICULA)) bytes_por_clave
-                *
-ERROR at line 2:
-ORA-00937: not a single-group group function
-Help: https://docs.oracle.com/error-help/db/ora-00937/
+Esperado: del orden de 1.000 bytes, por debajo de SIZE 1200
 
-
+BYTES_POR_CLAVE
+---------------
+            966
 --- recuentos originales y copias
 Esperado: MATRICULA 3004 / 3004 y EVALUA 30003 / 30003
 
@@ -656,12 +654,12 @@ TABLE_NAME                                                                      
 -------------------------------------------------------------------------------------------------------------------------------- -------------------------------------------------------------------------------------------------------------------------------- - --------
 EVALUA_CLU                                                                                                                       CK_EVALUA_CLU_CONV                                                                                                               C ENABLED
 EVALUA_CLU                                                                                                                       CK_EVALUA_CLU_NOTA                                                                                                               C ENABLED
-EVALUA_CLU                                                                                                                       SYS_C0014969                                                                                                                     C ENABLED
-EVALUA_CLU                                                                                                                       SYS_C0014970                                                                                                                     C ENABLED
+EVALUA_CLU                                                                                                                       SYS_C0015267                                                                                                                     C ENABLED
+EVALUA_CLU                                                                                                                       SYS_C0015268                                                                                                                     C ENABLED
 EVALUA_CLU                                                                                                                       PK_EVALUA_CLU                                                                                                                    P ENABLED
 EVALUA_CLU                                                                                                                       FK_EVALUA_CLU_IMPARTE                                                                                                            R ENABLED
 EVALUA_CLU                                                                                                                       FK_EVALUA_CLU_MATRICULA                                                                                                          R ENABLED
-MATRICULA_CLU                                                                                                                    SYS_C0014964                                                                                                                     C ENABLED
+MATRICULA_CLU                                                                                                                    SYS_C0015262                                                                                                                     C ENABLED
 MATRICULA_CLU                                                                                                                    PK_MATRICULA_CLU                                                                                                                 P ENABLED
 MATRICULA_CLU                                                                                                                    FK_MATRICULA_CLU_ALUMNO                                                                                                          R ENABLED
 MATRICULA_CLU                                                                                                                    FK_MATRICULA_CLU_GRUPO                                                                                                           R ENABLED
@@ -672,12 +670,12 @@ TABLE_NAME                                                                      
 -------------------------------------------------------------------------------------------------------------------------------- -------------------------------------------------------------------------------------------------------------------------------- - --------
 EVALUA                                                                                                                           CK_EVALUA_CONVOCATORIA                                                                                                           C ENABLED
 EVALUA                                                                                                                           CK_EVALUA_NOTA                                                                                                                   C ENABLED
-EVALUA                                                                                                                           SYS_C0014946                                                                                                                     C ENABLED
-EVALUA                                                                                                                           SYS_C0014947                                                                                                                     C ENABLED
+EVALUA                                                                                                                           SYS_C0015244                                                                                                                     C ENABLED
+EVALUA                                                                                                                           SYS_C0015245                                                                                                                     C ENABLED
 EVALUA                                                                                                                           PK_EVALUA                                                                                                                        P ENABLED
 EVALUA                                                                                                                           FK_EVALUA_IMPARTE                                                                                                                R ENABLED
 EVALUA                                                                                                                           FK_EVALUA_MATRICULA                                                                                                              R ENABLED
-MATRICULA                                                                                                                        SYS_C0014933                                                                                                                     C ENABLED
+MATRICULA                                                                                                                        SYS_C0015231                                                                                                                     C ENABLED
 MATRICULA                                                                                                                        PK_MATRICULA                                                                                                                     P ENABLED
 MATRICULA                                                                                                                        FK_MATRICULA_ALUMNO                                                                                                              R ENABLED
 MATRICULA                                                                                                                        FK_MATRICULA_GRUPO                                                                                                               R ENABLED
@@ -811,9 +809,9 @@ Plan hash value: 862585423
 --------------------------------------------------------------------------------------------------------
 | Id  | Operation                           | Name             | Rows  | Bytes | Cost (%CPU)| Time     |
 --------------------------------------------------------------------------------------------------------
-|   0 | SELECT STATEMENT                    |                  |    24 |   576 |    20   (0)| 00:00:01 |
-|   1 |  TABLE ACCESS BY INDEX ROWID BATCHED| MATRICULA_CLU    |    24 |   576 |    20   (0)| 00:00:01 |
-|*  2 |   INDEX SKIP SCAN                   | PK_MATRICULA_CLU |    24 |       |    17   (0)| 00:00:01 |
+|   0 | SELECT STATEMENT                    |                  |    24 |   576 |    18   (0)| 00:00:01 |
+|   1 |  TABLE ACCESS BY INDEX ROWID BATCHED| MATRICULA_CLU    |    24 |   576 |    18   (0)| 00:00:01 |
+|*  2 |   INDEX SKIP SCAN                   | PK_MATRICULA_CLU |    24 |       |    15   (0)| 00:00:01 |
 --------------------------------------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
@@ -865,7 +863,7 @@ MV_EVALUA_GRUPO_ASIG                                                            
 
 MVIEW_NAME                                                                                                                       BUILD_MOD REFRESH_M REFRESH_ R STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
 -------------------------------------------------------------------------------------------------------------------------------- --------- --------- -------- - ------------------- ------------------- -------------------
-MV_EVALUA_GRUPO_ASIG                                                                                                             IMMEDIATE DEMAND    COMPLETE N FRESH               VALID               09/12/2026 22:00:17
+MV_EVALUA_GRUPO_ASIG                                                                                                             IMMEDIATE DEMAND    COMPLETE N FRESH               VALID               09/12/2026 22:11:21
 --- plan · consulta sobre la tabla original (lo que ejecuta la vista ordinaria)
 
 PLAN_TABLE_OUTPUT
@@ -930,7 +928,7 @@ DIFERENCIAS
 
 MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
 -------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
-MV_EVALUA_GRUPO_ASIG                                                                                                             NEEDS_COMPILE       NEEDS_COMPILE       09/12/2026 22:00:17
+MV_EVALUA_GRUPO_ASIG                                                                                                             NEEDS_COMPILE       NEEDS_COMPILE       09/12/2026 22:11:21
 --- PASO 3 · refresco completo
 Esperado: VISTA y VM con media 5; 0 diferencias; hora de refresco posterior a la del paso 2
 
@@ -945,7 +943,7 @@ DIFERENCIAS
 
 MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
 -------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
-MV_EVALUA_GRUPO_ASIG                                                                                                             FRESH               VALID               09/12/2026 22:00:18
+MV_EVALUA_GRUPO_ASIG                                                                                                             FRESH               VALID               09/12/2026 22:11:21
 --- PASO 4 · restaurar el dato (operación inversa) y COMMIT
 Esperado: VISTA con media 4,96 y VM todavía con 5; 2 diferencias
 
@@ -960,7 +958,7 @@ DIFERENCIAS
 
 MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
 -------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
-MV_EVALUA_GRUPO_ASIG                                                                                                             NEEDS_COMPILE       NEEDS_COMPILE       09/12/2026 22:00:18
+MV_EVALUA_GRUPO_ASIG                                                                                                             NEEDS_COMPILE       NEEDS_COMPILE       09/12/2026 22:11:21
 --- PASO 5 · refresco final
 Esperado: VISTA y VM con media 4,96; 0 diferencias en ningún sentido
 
@@ -976,7 +974,7 @@ VM - VISTA           0
 
 MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
 -------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
-MV_EVALUA_GRUPO_ASIG                                                                                                             FRESH               VALID               09/12/2026 22:00:18
+MV_EVALUA_GRUPO_ASIG                                                                                                             FRESH               VALID               09/12/2026 22:11:21
 
 ---------- F-VM-02 · MV_ASIG_RENDIMIENTO (EVALUA JOIN ASIGNATURA) ---------
 --- volumen y espacio de la VM
@@ -993,7 +991,7 @@ MV_ASIG_RENDIMIENTO                                                             
 
 MVIEW_NAME                                                                                                                       BUILD_MOD REFRESH_M REFRESH_ R STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
 -------------------------------------------------------------------------------------------------------------------------------- --------- --------- -------- - ------------------- ------------------- -------------------
-MV_ASIG_RENDIMIENTO                                                                                                              IMMEDIATE DEMAND    COMPLETE N FRESH               VALID               09/12/2026 22:00:18
+MV_ASIG_RENDIMIENTO                                                                                                              IMMEDIATE DEMAND    COMPLETE N FRESH               VALID               09/12/2026 22:11:21
 --- plan · consulta sobre las tablas originales
 
 PLAN_TABLE_OUTPUT
@@ -1050,7 +1048,7 @@ DIFERENCIAS
 
 MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
 -------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
-MV_ASIG_RENDIMIENTO                                                                                                              NEEDS_COMPILE       NEEDS_COMPILE       09/12/2026 22:00:18
+MV_ASIG_RENDIMIENTO                                                                                                              NEEDS_COMPILE       NEEDS_COMPILE       09/12/2026 22:11:21
 --- PASO 3a · refresco completo
 Esperado: VM con «Asignatura 1 (T)»; 0 diferencias
 
@@ -1064,7 +1062,7 @@ DIFERENCIAS
 
 MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
 -------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
-MV_ASIG_RENDIMIENTO                                                                                                              FRESH               VALID               09/12/2026 22:00:18
+MV_ASIG_RENDIMIENTO                                                                                                              FRESH               VALID               09/12/2026 22:11:21
 --- PASO 4a · restaurar el nombre (operación inversa) y COMMIT
 Esperado: CONSULTA con «Asignatura 1», VM todavía con «Asignatura 1 (T)»; 2 diferencias
 
@@ -1096,7 +1094,7 @@ DIFERENCIAS
 
 MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
 -------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
-MV_ASIG_RENDIMIENTO                                                                                                              NEEDS_COMPILE       NEEDS_COMPILE       09/12/2026 22:00:18
+MV_ASIG_RENDIMIENTO                                                                                                              NEEDS_COMPILE       NEEDS_COMPILE       09/12/2026 22:11:21
 --- PASO 3b · refresco completo
 Esperado: VM con suma 14737,66; 0 diferencias
 
@@ -1110,7 +1108,7 @@ DIFERENCIAS
 
 MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
 -------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
-MV_ASIG_RENDIMIENTO                                                                                                              FRESH               VALID               09/12/2026 22:00:18
+MV_ASIG_RENDIMIENTO                                                                                                              FRESH               VALID               09/12/2026 22:11:21
 --- PASO 4b · restaurar la nota (operación inversa) y COMMIT
 Esperado: CONSULTA con suma 14736,66 y VM todavía con 14737,66; 2 diferencias
 
@@ -1132,14 +1130,14 @@ VM - CONSULTA           0
 
 MVIEW_NAME                                                                                                                       STALENESS           COMPILE_STATE       ULTIMO_REFRESCO
 -------------------------------------------------------------------------------------------------------------------------------- ------------------- ------------------- -------------------
-MV_ASIG_RENDIMIENTO                                                                                                              FRESH               VALID               09/12/2026 22:00:18
+MV_ASIG_RENDIMIENTO                                                                                                              FRESH               VALID               09/12/2026 22:11:21
 --- estado final: refresco de las dos VM y comprobación en USER_MVIEWS
 Esperado: las dos VM con BUILD IMMEDIATE, DEMAND, COMPLETE, REWRITE N, VALID y FRESH
 
 MVIEW_NAME                                                                                                                       BUILD_MOD REFRESH_M REFRESH_ R COMPILE_STATE       STALENESS           ULTIMO_REFRESCO
 -------------------------------------------------------------------------------------------------------------------------------- --------- --------- -------- - ------------------- ------------------- -------------------
-MV_ASIG_RENDIMIENTO                                                                                                              IMMEDIATE DEMAND    COMPLETE N VALID               FRESH               09/12/2026 22:00:18
-MV_EVALUA_GRUPO_ASIG                                                                                                             IMMEDIATE DEMAND    COMPLETE N VALID               FRESH               09/12/2026 22:00:18
+MV_ASIG_RENDIMIENTO                                                                                                              IMMEDIATE DEMAND    COMPLETE N VALID               FRESH               09/12/2026 22:11:21
+MV_EVALUA_GRUPO_ASIG                                                                                                             IMMEDIATE DEMAND    COMPLETE N VALID               FRESH               09/12/2026 22:11:21
 
 ==================== 5. CIERRE ====================
 --- objetos inválidos del esquema
@@ -1189,7 +1187,7 @@ IDX_EVALUA_GRUPO_NOTA                                                           
 IDX_EVALUA_PROFESOR                                                                                                              INDEX                     112        896
 PK_EVALUA                                                                                                                        INDEX                     384       3072
 PK_EVALUA_CLU                                                                                                                    INDEX                     384       3072
-PK_MATRICULA                                                                                                                     INDEX                      32        256
+PK_MATRICULA                                                                                                                     INDEX                      24        192
 PK_MATRICULA_CLU                                                                                                                 INDEX                      24        192
 UQ_MATRICULA_CLU_ALUMNO_CURSO                                                                                                    INDEX                      32        256
 ALUMNO                                                                                                                           TABLE                      24        192

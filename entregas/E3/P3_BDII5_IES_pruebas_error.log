@@ -2,17 +2,9 @@
 1. Esperado ORA-02291 (FK_EVALUA_MATRICULA) · obtenido: ORA-02291: integrity constraint (ALUMNO.FK_EVALUA_MATRICULA) violated - parent key not found
 2. Esperado ORA-02290 (CK_EVALUA_NOTA) · obtenido: ORA-02290: check constraint (ALUMNO.CK_EVALUA_NOTA) violated
 3. Esperado ORA-02290 (CK_EVALUA_CONVOCATORIA) · obtenido: ORA-02290: check constraint (ALUMNO.CK_EVALUA_CONVOCATORIA) violated
-DECLARE
-*
-ERROR at line 1:
-ORA-06502: PL/SQL: value or conversion error: character string buffer too small
-ORA-06512: at line 14
-ORA-00001: unique constraint (ALUMNO.PK_EVALUA) violated on table ALUMNO.EVALUA columns (DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO)
-ORA-03301: (ORA-00001 details) row with column values (DNI_ALUMNO:'80001053Q', COD_ASIGNATURA:'AS05', NSS_PROFESOR:'900000000005', ID_GRUPO:'G33') already exists
-ORA-06512: at line 4
-Help: https://docs.oracle.com/error-help/db/ora-06502/
-
-
+4. Esperado ORA-00001 (PK_EVALUA) · obtenido: ORA-00001: unique constraint (ALUMNO.PK_EVALUA) violated on table ALUMNO.EVALUA columns (DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO)
+ORA-03301: (ORA-00001 details) row with column values (DNI_ALUMNO:'80000260Q', COD_ASIGNATURA:'AS09',
+NSS_PROFESOR:'900000000019', ID_GRUPO:'G20') already exists
 5. Esperado ORA-02290 (CK_GRUPO_CURSO) · obtenido: ORA-02290: check constraint (ALUMNO.CK_GRUPO_CURSO) violated
 6. Esperado ORA-02291 (FK_EVALUA_CLU_MATRICULA) · obtenido: ORA-02291: integrity constraint (ALUMNO.FK_EVALUA_CLU_MATRICULA) violated - parent key not found
 7. Esperado ORA-00001 (UQ_MATRICULA_CLU_ALUMNO_CURSO) · obtenido: ORA-00001: unique constraint (ALUMNO.UQ_MATRICULA_CLU_ALUMNO_CURSO) violated on table ALUMNO.MATRICULA_CLU columns (DNI_ALUMNO, CURSO_ACADEMICO)

@@ -1213,9 +1213,13 @@ PROMPT --- estimación de bytes por clave del clúster (DNI_ALUMNO)
 SELECT table_name, num_rows, avg_row_len
 FROM USER_TABLES WHERE table_name IN ('MATRICULA', 'EVALUA')
 ORDER BY table_name;
-SELECT ROUND(SUM(num_rows * avg_row_len)
-             / (SELECT COUNT(DISTINCT DNI_ALUMNO) FROM MATRICULA)) bytes_por_clave
-FROM USER_TABLES WHERE table_name IN ('MATRICULA', 'EVALUA');
+-- Total de bytes de las dos tablas dividido entre el número de alumnos.
+-- Cada valor se calcula en su propia subconsulta (una agregación en cada una).
+PROMPT Esperado: del orden de 1.000 bytes, por debajo de SIZE 1200
+SELECT ROUND(t.bytes_totales / c.claves) bytes_por_clave
+FROM (SELECT SUM(num_rows * avg_row_len) bytes_totales
+      FROM USER_TABLES WHERE table_name IN ('MATRICULA', 'EVALUA')) t,
+     (SELECT COUNT(DISTINCT DNI_ALUMNO) claves FROM MATRICULA) c;
 
 -- ---- 3.1 Creación del clúster, su índice y las dos tablas -------------------
 -- SIZE 1200: unas 2 matrículas y 20 evaluaciones por alumno, del orden de
