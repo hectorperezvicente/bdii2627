@@ -1,0 +1,19 @@
+==================== PRUEBAS DE ERROR ESPERADO ====================
+1. Esperado ORA-02291 (FK_EVALUA_MATRICULA) · obtenido: ORA-02291: integrity constraint (ALUMNO.FK_EVALUA_MATRICULA) violated - parent key not found
+2. Esperado ORA-02290 (CK_EVALUA_NOTA) · obtenido: ORA-02290: check constraint (ALUMNO.CK_EVALUA_NOTA) violated
+3. Esperado ORA-02290 (CK_EVALUA_CONVOCATORIA) · obtenido: ORA-02290: check constraint (ALUMNO.CK_EVALUA_CONVOCATORIA) violated
+4. Esperado ORA-00001 (PK_EVALUA) · obtenido: ORA-00001: unique constraint (ALUMNO.PK_EVALUA) violated on table ALUMNO.EVALUA columns (DNI_ALUMNO, COD_ASIGNATURA, NSS_PROFESOR, ID_GRUPO)
+ORA-03301: (ORA-00001 details) row with column values (DNI_ALUMNO:'80000260Q', COD_ASIGNATURA:'AS09',
+NSS_PROFESOR:'900000000019', ID_GRUPO:'G20') already exists
+5. Esperado ORA-02290 (CK_GRUPO_CURSO) · obtenido: ORA-02290: check constraint (ALUMNO.CK_GRUPO_CURSO) violated
+6. Esperado ORA-02291 (FK_EVALUA_CLU_MATRICULA) · obtenido: ORA-02291: integrity constraint (ALUMNO.FK_EVALUA_CLU_MATRICULA) violated - parent key not found
+7. Esperado ORA-00001 (UQ_MATRICULA_CLU_ALUMNO_CURSO) · obtenido: ORA-00001: unique constraint (ALUMNO.UQ_MATRICULA_CLU_ALUMNO_CURSO) violated on table ALUMNO.MATRICULA_CLU columns (DNI_ALUMNO, CURSO_ACADEMICO)
+8. Esperado ORA-02290 (CK_EVALUA_NOTA) · obtenido: ORA-02290: check constraint (ALUMNO.CK_EVALUA_NOTA) violated
+nota antes = .21 · nota tras ROLLBACK = .21
+--- datos sin cambios tras las pruebas
+Esperado: EVALUA 30003, EVALUA_CLU 30003, MATRICULA_CLU 3004, GRUPO 123 y nota de control 0,21
+
+    EVALUA EVALUA_CLU MATRICULA_CLU      GRUPO NOTA_CONTROL
+---------- ---------- ------------- ---------- ------------
+     30003      30003          3004        123          .21
+==================== FIN DE LAS PRUEBAS DE ERROR ====================
